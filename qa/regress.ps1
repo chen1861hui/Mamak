@@ -52,23 +52,25 @@ foreach ($m in $matrix) {
 	Run-Case ("  reopen " + $tag) "business_smoke.gd" (@("--resume=" + $m.cp) + $flag) $envs | Out-Null
 }
 
-# Two real processes over ENet in real time; the host quits and relaunches mid-day.
+# Four real processes over ENet in real time: the host and three friends. The host
+# quits and relaunches mid-day; friends rejoin in reverse order; a fifth is refused.
 $coop = Join-Path $work "coop"; New-Item -ItemType Directory -Force $coop | Out-Null
 $env:MAMAK_COOP_QA = $coop
 $env:MAMAK_SAVE = "$coop\host-save.txt"
 # Start-Process joins arguments verbatim, so paths with spaces need quotes.
 function Quote([string[]]$list) { $list | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } } }
-$args1 = @("--headless") + $source + @("--script", "$root\qa\coop_smoke.gd", "--", "--host", "--phase=1")
-$argsG = @("--headless") + $source + @("--script", "$root\qa\coop_smoke.gd", "--", "--guest")
-$args2 = @("--headless") + $source + @("--script", "$root\qa\coop_smoke.gd", "--", "--host", "--phase=2")
-$h1 = Start-Process $Godot -ArgumentList (Quote $args1) -RedirectStandardOutput "$coop\host1.log" -RedirectStandardError "$coop\host1.err" -NoNewWindow -PassThru
-$gp = Start-Process $Godot -ArgumentList (Quote $argsG) -RedirectStandardOutput "$coop\guest.log" -RedirectStandardError "$coop\guest.err" -NoNewWindow -PassThru
+function Launch([string]$name, [string[]]$extra) {
+	$argv = @("--headless") + $source + @("--script", "$root\qa\coop_smoke.gd", "--") + $extra
+	Start-Process $Godot -ArgumentList (Quote $argv) -RedirectStandardOutput "$coop\$name.log" -RedirectStandardError "$coop\$name.err" -NoNewWindow -PassThru
+}
+$h1 = Launch "host1" @("--host","--phase=1")
+$friends = 1..4 | ForEach-Object { Launch "friend$_" @("--guest","--slot=$_") }
 $h1.WaitForExit()
-$h2 = Start-Process $Godot -ArgumentList (Quote $args2) -RedirectStandardOutput "$coop\host2.log" -RedirectStandardError "$coop\host2.err" -NoNewWindow -PassThru
+$h2 = Launch "host2" @("--host","--phase=2")
 $h2.WaitForExit()
-$gp.WaitForExit()
+$friends | ForEach-Object { $_.WaitForExit() }
 Remove-Item env:MAMAK_COOP_QA, env:MAMAK_SAVE -ErrorAction SilentlyContinue
-foreach ($part in @("host1","guest","host2")) {
+foreach ($part in @("host1","friend1","friend2","friend3","friend4","host2")) {
 	$text = @(Get-Content -Encoding UTF8 "$coop\$part.log") + @(Get-Content -Encoding UTF8 "$coop\$part.err")
 	$pass = ($text | Where-Object { $_ -like "PASS:*" }).Count
 	$fails = $text | Where-Object { $_ -like "FAIL:*" -or $_ -like "SCRIPT ERROR*" }

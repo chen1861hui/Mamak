@@ -78,8 +78,10 @@ func pipeline() -> int:
 			count += 1
 	if shop.bread and not shop.ruined:
 		count += 1
-	for w in [shop.local_worker, shop.network.remote_worker]:
-		if w.hand in ["mix","raw","cooked","meal"]:
+	# On a friend's machine only the snapshot knows what the others hold.
+	var hands: Array = shop.network.hands_seen if shop.network.is_guest() else shop._workers().map(func(w): return w.hand)
+	for held in hands:
+		if held in ["mix","raw","cooked","meal"]:
 			count += 1
 	return count
 

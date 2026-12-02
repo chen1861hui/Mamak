@@ -1,21 +1,28 @@
 extends Node
 
+# Host-authoritative co-op for one host and up to three friends over ENet.
+# Friends send what they aimed at; the host re-casts the ray from their pose,
+# runs the action as that station, and streams the shop back to everyone.
 const PORT := 27418
 const SNAP_INTERVAL := 0.075
+const MAX_FRIENDS := 3
+const TOKEN_FILE := "user://player.cfg"
+const APRONS := ["294d3c","8a3b2a","2f4f7a","8a6d22"]
 const Worker = preload("res://shift_worker.gd")
 const Person = preload("res://customer.gd")
 var shop
 var active := false
 var connecting := false
 var guest_client := false
-var remote_id := 0
-var remote_worker := Worker.new()
-var remote_person: Node3D
-var held_model: Node3D
-var displayed_item := ""
-var displayed_folds := 0
+var my_station := 0
+var token := ""
+# Stations 2, 3 and 4 on the host. On a friend's machine they stay empty.
+var stations: Array = []
 var queued_actions: Array[Dictionary] = []
 var cadence := 0.0
+# What the last snapshot said every station holds (friends only; used by HUD/QA).
+var hands_seen: Array = []
+var avatars := {}
 var lobby := VBoxContainer.new()
 var address := LineEdit.new()
 var network_status := Label.new()
@@ -24,42 +31,67 @@ var host_button := Button.new()
 
 func setup(scene) -> void:
 	shop = scene
-	remote_worker.view = Node3D.new()
-	add_child(remote_worker.view)
+	for i in range(MAX_FRIENDS):
+		var w := Worker.new()
+		w.station = i + 2
+		w.view = Node3D.new()
+		add_child(w.view)
+		stations.append(w)
+	token = _player_token()
 	multiplayer.connected_to_server.connect(_joined)
 	multiplayer.connection_failed.connect(_failed)
 	multiplayer.server_disconnected.connect(_host_left)
 	multiplayer.peer_disconnected.connect(_peer_left)
 
+func _player_token() -> String:
+	if OS.get_environment("MAMAK_PLAYER_TOKEN") != "":
+		return OS.get_environment("MAMAK_PLAYER_TOKEN")
+	var config := ConfigFile.new()
+	config.load(TOKEN_FILE)
+	var value := str(config.get_value("player","token",""))
+	if value == "":
+		var bytes := Crypto.new().generate_random_bytes(12)
+		value = bytes.hex_encode()
+		config.set_value("player","token",value)
+		config.save(TOKEN_FILE)
+	return value
+
 func build_menu(list: VBoxContainer) -> void:
 	list.add_child(lobby)
 	var row := HBoxContainer.new()
 	lobby.add_child(row)
-	host_button.text = "双人开店 · 直连"
+	host_button.text = "多人开店 · 直连"
 	row.add_child(host_button)
 	host_button.pressed.connect(open_room)
 	address.placeholder_text = "房主 IPv4 地址"
 	address.custom_minimum_size.x = 185
 	row.add_child(address)
 	var join_button := Button.new()
-	join_button.text = "加入双人店"
+	join_button.text = "加入朋友的店"
 	row.add_child(join_button)
 	join_button.pressed.connect(func(): join_room(address.text.strip_edges()))
 	list.add_child(network_status)
-	network_status.text = "双人测试：同一局域网内用房主 IPv4 地址加入。"
+	network_status.text = "多人：房主加最多 3 位朋友，同一局域网内用房主 IPv4 地址加入。"
 
 func set_resume_hint(saved: bool) -> void:
-	host_button.text = "双人开店 · 继续存档" if saved else "双人开店 · 直连"
+	host_button.text = "多人开店 · 继续存档" if saved else "多人开店 · 直连"
 
 func show_lobby(on: bool) -> void:
 	lobby.visible = on
 	network_status.visible = on or active
 
+func online_count() -> int:
+	var count := 0
+	for w in stations:
+		if w.peer != 0:
+			count += 1
+	return count
+
 func open_room() -> void:
 	if shop.started or connecting:
 		return
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(PORT,1)!=OK:
+	if peer.create_server(PORT,MAX_FRIENDS+1)!=OK:
 		network_status.text = "开店失败，UDP %d 可能已被占用。" % PORT
 		return
 	multiplayer.multiplayer_peer = peer
@@ -68,9 +100,9 @@ func open_room() -> void:
 	for ip in IP.get_local_addresses():
 		if "." in ip and not ip.begins_with("127.") and not ip.begins_with("169.254."):
 			ips.append(ip)
-	network_status.text = "房主地址 %s　·　UDP %d" % [" / ".join(ips),PORT]
+	network_status.text = "房主地址 %s　·　UDP %d　·　最多 4 人" % [" / ".join(ips),PORT]
 	shop._start_shift(true)
-	shop._tell("已开双人店。Esc 菜单可查看房主地址。")
+	shop._tell("已开店，朋友可加入。Esc 菜单可查看房主地址。")
 
 func join_room(ip: String) -> void:
 	if shop.started or connecting:
@@ -99,12 +131,11 @@ func _joined() -> void:
 	connecting = false
 	active = true
 	guest_client = true
-	remote_id = 1
-	network_status.text = "已连接到房主　·　双人教学"
+	network_status.text = "已连接到房主"
 	shop.start.disabled = false
 	shop._start_shift(true)
 	shop.player.position.x += 0.8
-	ready_for_shift.rpc_id(1)
+	ready_for_shift.rpc_id(1,token)
 
 func _failed() -> void:
 	close()
@@ -120,19 +151,31 @@ func _host_left() -> void:
 	network_status.show()
 	network_status.text = "房主已离开。请回到开档选择后重新加入。"
 
+func station_of_peer(id: int):
+	for w in stations:
+		if w.peer == id:
+			return w
+	return null
+
 func _peer_left(id: int) -> void:
-	if not guest_client and id==remote_id:
-		remote_id = 0
-		queued_actions.clear()
-		if remote_person:
-			remote_person.hide()
-		shop._tell("店员已离开。二号工位手上的餐具和食物保留到重进。")
+	if guest_client:
+		return
+	var w = station_of_peer(id)
+	if w == null:
+		return
+	w.peer = 0
+	queued_actions = queued_actions.filter(func(r): return r.station != w.station)
+	if avatars.has(w.station):
+		avatars[w.station].hide()
+	shop.announce("%d 号工位离开了，手上的东西保留到重进。" % w.station)
 
 func close() -> void:
 	active = false
 	connecting = false
 	guest_client = false
-	remote_id = 0
+	my_station = 0
+	for w in stations:
+		w.peer = 0
 	queued_actions.clear()
 	var peer := multiplayer.multiplayer_peer
 	if peer is ENetMultiplayerPeer:
@@ -142,45 +185,100 @@ func close() -> void:
 func is_guest() -> bool:
 	return active and guest_client
 
+# A returning friend reclaims the station saved under their token; a newcomer
+# takes a station nobody has claimed, then one whose owner is away.
+func _claim(player_token: String):
+	for w in stations:
+		if w.peer == 0 and w.token != "" and w.token == player_token:
+			return w
+	for w in stations:
+		if w.peer == 0 and w.token == "":
+			return w
+	for w in stations:
+		if w.peer == 0:
+			return w
+	return null
+
 @rpc("any_peer","reliable")
-func ready_for_shift() -> void:
-	if active and multiplayer.is_server():
-		remote_id = multiplayer.get_remote_sender_id()
-		shop._tell("店员加入了这家店。")
-		_send_world()
+func ready_for_shift(player_token: String) -> void:
+	if not active or not multiplayer.is_server() or player_token.length() > 64:
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if station_of_peer(id):
+		return
+	var w = _claim(player_token)
+	if w == null:
+		# One spare ENet slot lets a fifth player hear why, then we let go.
+		shop_full.rpc_id(id)
+		get_tree().create_timer(1.0).timeout.connect(func():
+			if multiplayer.multiplayer_peer is ENetMultiplayerPeer and not station_of_peer(id):
+				multiplayer.multiplayer_peer.disconnect_peer(id))
+		return
+	var returning: bool = w.token == player_token
+	w.peer = id
+	w.token = player_token
+	shop.announce("%s%d 号工位。" % ["朋友回到了 " if returning else "朋友加入了 ",w.station])
+	shop.save_now = true
+	_send_world()
+
+@rpc("authority","reliable")
+func shop_full() -> void:
+	close()
+	shop.start.disabled = true
+	shop._pause(true)
+	network_status.show()
+	network_status.text = "这家店已经有 4 个人了。"
 
 func _valid_pose(view: Transform3D) -> bool:
 	return view.is_finite() and absf(view.origin.x)<=8.1 and view.origin.z>=-3.0 and view.origin.z<=9.1 and view.origin.y>0.4 and view.origin.y<2.5 and absf(view.basis.determinant()-1.0)<0.02
 
 @rpc("any_peer","call_remote","unreliable_ordered",1)
 func worker_pose(view: Transform3D) -> void:
-	if active and multiplayer.is_server() and multiplayer.get_remote_sender_id()==remote_id and _valid_pose(view):
-		remote_worker.view.global_transform = view.orthonormalized()
+	if not active or not multiplayer.is_server() or not _valid_pose(view):
+		return
+	var w = station_of_peer(multiplayer.get_remote_sender_id())
+	if w:
+		w.view.global_transform = view.orthonormalized()
 
-func _avatar(view: Transform3D,item: String,folds: int,dt: float) -> void:
-	if not remote_person:
-		remote_person = Person.new()
-		add_child(remote_person)
-		remote_person.build(shop.art)
-		shop.art.box(remote_person,Vector3(0,1.04,0.125),Vector3(0.31,0.54,0.018),shop.art.material("294d3c"))
-	remote_person.show()
+func _avatar(station: int, view: Transform3D, item: String, folds: int, dt: float) -> void:
+	var person: Node3D = avatars.get(station)
+	if not person:
+		person = Person.new()
+		add_child(person)
+		person.build(shop.art)
+		shop.art.box(person,Vector3(0,1.04,0.125),Vector3(0.31,0.54,0.018),shop.art.material(APRONS[station-1]))
+		var badge: Label3D = shop.art.sign_text(person,Vector3(0,1.78,0),"%d" % station,0.004,Color("fff1d6"))
+		badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		badge.outline_size = 10
+		badge.outline_modulate = Color(APRONS[station-1])
+		person.set_meta("item","")
+		person.set_meta("folds",0)
+		avatars[station] = person
+	person.show()
 	var feet := Vector3(view.origin.x,0,view.origin.z)
-	var walking := remote_person.position.distance_to(feet)>0.015
-	remote_person.position = feet
-	remote_person.rotation.y = atan2(-view.basis.z.x,-view.basis.z.z)
-	remote_person.pose(false,dt if walking else 0.0)
-	if displayed_item!=item or displayed_folds!=folds:
-		displayed_item=item
-		displayed_folds=folds
-		if held_model:
-			held_model.queue_free()
-			held_model=null
+	var walking := person.position.distance_to(feet)>0.015
+	person.position = feet
+	person.rotation.y = atan2(-view.basis.z.x,-view.basis.z.z)
+	person.pose(false,dt if walking else 0.0)
+	if person.get_meta("item")!=item or person.get_meta("folds")!=folds:
+		person.set_meta("item",item)
+		person.set_meta("folds",folds)
+		var old := person.get_node_or_null("Held")
+		if old:
+			old.queue_free()
+			old.name = "Dropped"
 		if item!="":
-			held_model=shop.item_model(remote_person,item,folds)
-			held_model.position=Vector3(-0.19,0.95,0.22)
+			var held: Node3D = shop.item_model(person,item,folds)
+			held.name = "Held"
+			held.position = Vector3(0,0.78,0.30) if item=="crate" else Vector3(-0.19,0.95,0.22)
+
+func _hide_avatars_except(shown: Array) -> void:
+	for station in avatars:
+		if station not in shown:
+			avatars[station].hide()
 
 func tick(dt: float) -> void:
-	if not active or not remote_id:
+	if not active:
 		return
 	if not guest_client:
 		for request in queued_actions:
@@ -192,8 +290,14 @@ func tick(dt: float) -> void:
 	if guest_client:
 		worker_pose.rpc_id(1,shop.cam.global_transform)
 	else:
-		_avatar(remote_worker.view.global_transform,remote_worker.hand,remote_worker.dough_folds,cadence)
-		_send_world()
+		var shown := []
+		for w in stations:
+			if w.peer != 0:
+				_avatar(w.station,w.view.global_transform,w.hand,w.dough_folds,cadence)
+				shown.append(w.station)
+		_hide_avatars_except(shown)
+		if not shown.is_empty():
+			_send_world()
 	cadence = 0.0
 
 func send_action(action: String) -> void:
@@ -204,14 +308,18 @@ func send_action(action: String) -> void:
 
 @rpc("any_peer","reliable")
 func interact(action: String,view: Transform3D,tag: String,dish_id: int,hand: String,free: bool,yaw: float) -> void:
-	if not multiplayer.is_server() or multiplayer.get_remote_sender_id()!=remote_id or not active:
+	if not multiplayer.is_server() or not active:
 		return
-	if action not in ["use","knead","flip","stretch","lift_dough"] or not _valid_pose(view) or not is_finite(yaw) or queued_actions.size()>=8:
+	var w = station_of_peer(multiplayer.get_remote_sender_id())
+	if w == null or action not in ["use","knead","flip","stretch","lift_dough"] or not _valid_pose(view) or not is_finite(yaw):
 		return
-	queued_actions.append({"action":action,"view":view.orthonormalized(),"tag":tag,"id":dish_id,"hand":hand,"free":free,"yaw":yaw})
+	if queued_actions.filter(func(r): return r.station == w.station).size() >= 8:
+		return
+	queued_actions.append({"station":w.station,"action":action,"view":view.orthonormalized(),"tag":tag,"id":dish_id,"hand":hand,"free":free,"yaw":yaw})
 
 func _apply_action(request: Dictionary) -> void:
-	if remote_worker.hand!=request.hand or not shop.service or shop.service.closed or shop.service.bankrupt:
+	var worker = stations[request.station-2]
+	if worker.peer == 0 or worker.hand!=request.hand or not shop.service or shop.service.closed or shop.service.bankrupt:
 		return
 	var view: Transform3D = request.view
 	var query := PhysicsRayQueryParameters3D.create(view.origin,view.origin-view.basis.z*shop.REACH,1,[shop.player.get_rid()])
@@ -220,17 +328,21 @@ func _apply_action(request: Dictionary) -> void:
 		return
 	if shop.flipping and request.tag=="grill":
 		return
-	remote_worker.view.global_transform = view
-	remote_worker.hit = picked
-	remote_worker.placing = request.free and remote_worker.hand!=""
-	remote_worker.angle = request.yaw
-	shop.actor = remote_worker
+	worker.view.global_transform = view
+	worker.hit = picked
+	worker.placing = request.free and worker.hand!=""
+	worker.angle = request.yaw
+	shop.actor = worker
 	shop._act(request.action)
 	shop.actor = shop.local_worker
 
-func tell_guest(message: String) -> void:
-	if remote_id:
-		guest_notice.rpc_id(remote_id,message)
+func tell_worker(worker, message: String) -> void:
+	if worker.peer != 0:
+		guest_notice.rpc_id(worker.peer,message)
+
+func tell_everyone(message: String) -> void:
+	for w in stations:
+		tell_worker(w,message)
 
 @rpc("authority","reliable")
 func guest_notice(message: String) -> void:
@@ -238,8 +350,15 @@ func guest_notice(message: String) -> void:
 
 func _snapshot() -> Dictionary:
 	var data: Dictionary = shop.capture_state()
+	var views := [shop.cam.global_transform]
+	var online := [true]
+	for w in stations:
+		views.append(w.view.global_transform)
+		online.append(w.peer != 0)
+		data.workers[w.station-1].erase("token")
+	data["views"] = views
+	data["online"] = online
 	data["face"] = shop.face
-	data["host"] = shop.cam.global_transform
 	data["bread_pose"] = shop.bread.transform if shop.bread else Transform3D.IDENTITY
 	data["flip"] = shop.flipping
 	data["tool"] = shop.spatula.global_transform
@@ -250,21 +369,32 @@ func _snapshot() -> Dictionary:
 # are in it; compressed it stays under the MTU so a lost fragment cannot drop it.
 func _send_world() -> void:
 	var raw := var_to_bytes(_snapshot())
-	receive_world.rpc_id(remote_id,raw.size(),raw.compress(FileAccess.COMPRESSION_ZSTD))
+	var packed := raw.compress(FileAccess.COMPRESSION_ZSTD)
+	for w in stations:
+		if w.peer != 0:
+			receive_world.rpc_id(w.peer,w.station,raw.size(),packed)
 
 @rpc("authority","call_remote","unreliable_ordered",2)
-func receive_world(size: int, packed: PackedByteArray) -> void:
-	if not is_guest() or not shop.service or size <= 0 or size > 262144:
+func receive_world(station: int, size: int, packed: PackedByteArray) -> void:
+	if not is_guest() or not shop.service or size <= 0 or size > 262144 or station < 2 or station > MAX_FRIENDS+1:
 		return
 	var data = bytes_to_var(packed.decompress(size,FileAccess.COMPRESSION_ZSTD))
 	if data is Dictionary:
+		my_station = station
 		_apply_world(data)
 
 func _apply_world(data: Dictionary) -> void:
 	shop.apply_shared(data,SNAP_INTERVAL)
-	var host_worker: Dictionary = data.workers[0]
-	var mine: Dictionary = data.workers[1]
-	_avatar(data.host,host_worker.hand,host_worker.folds,SNAP_INTERVAL)
+	var mine: Dictionary = data.workers[my_station-1]
+	hands_seen = data.workers.map(func(w): return w.hand)
+	var shown := []
+	for i in range(data.workers.size()):
+		var station := i + 1
+		if station == my_station or not data.online[i]:
+			continue
+		_avatar(station,data.views[i],data.workers[i].hand,data.workers[i].folds,SNAP_INTERVAL)
+		shown.append(station)
+	_hide_avatars_except(shown)
 	if shop.hand!=mine.hand or shop.local_worker.dough_folds!=mine.folds or shop.local_worker.stock!=mine.stock:
 		shop._set_hand(mine.hand,mine.folds,mine.stock)
 	shop.face=data.face

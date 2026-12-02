@@ -290,7 +290,7 @@ func _start_shift(with_order: bool) -> void:
 		else:
 			restore_state(saved)
 			if not network.active:
-				_stash_station_two()
+				_stash_friend_stations()
 			announce("已读取存档 · 第 %d 天 %s · 钱箱 RM %.2f" % [service.day,art.daylight.clock_text(),service.wallet_sen/100.0])
 		save_now = true
 	elif not started:
@@ -491,7 +491,7 @@ func _tag() -> String:
 
 func _tell(message: String) -> void:
 	if actor != local_worker:
-		network.tell_guest(message)
+		network.tell_worker(actor,message)
 		return
 	notice = message
 	notice_time = 2.4
@@ -499,7 +499,7 @@ func _tell(message: String) -> void:
 func announce(message: String) -> void:
 	notice = message
 	notice_time = 3.2
-	network.tell_guest(message)
+	network.tell_everyone(message)
 
 func _dish(parent: Node3D, meal: bool, plated := true) -> Node3D:
 	var dish := Node3D.new()
@@ -689,7 +689,7 @@ func table_dishes(number: int) -> Array:
 	return found
 
 func _workers() -> Array:
-	return [local_worker, network.remote_worker]
+	return [local_worker] + network.stations
 
 func has_food_or_stock() -> bool:
 	if bread and not ruined:
@@ -973,7 +973,10 @@ func _update_hud() -> void:
 	if placing:
 		action = "自由摆放"
 	if network.active:
-		status.text += "　·　%s" % ("二号工位" if network.is_guest() else "房主 · 店员在线" if network.remote_id else "房主 · 等待店员")
+		if network.is_guest():
+			status.text += "　·　%d 号工位" % network.my_station if network.my_station else "　·　连接中"
+		else:
+			status.text += "　·　房主 · 朋友在线 %d / %d" % [network.online_count(),network.MAX_FRIENDS]
 	if notice_time>0 and notice!="":
 		prompt.text = notice
 	else:
@@ -1029,7 +1032,7 @@ func _summary_continue() -> void:
 # ---- the host's business save ----
 
 func _worker_state(w) -> Dictionary:
-	return {"hand":w.hand,"folds":w.dough_folds,"stock":w.stock,"served":w.carried_served}
+	return {"hand":w.hand,"folds":w.dough_folds,"stock":w.stock,"served":w.carried_served,"token":w.token}
 
 func dish_state(d: Node3D) -> Dictionary:
 	var dough = d.get_node_or_null("Item/Dough")
@@ -1047,7 +1050,7 @@ func capture_state() -> Dictionary:
 		settled_face = 1-face
 	return {"version":SAVE_VERSION,"clock":art.daylight.minutes,
 		"player":{"pos":player.position,"yaw":player.rotation.y,"pitch":cam.rotation.x},
-		"workers":[_worker_state(local_worker),_worker_state(network.remote_worker)],
+		"workers":_workers().map(_worker_state),
 		"next_id":next_dish_id,"portions":portions,"lost":lost,"delivered":delivered,"dishes":dishes,
 		"grill":{"bread":bread!=null,"heat":heat.duplicate(),"face":settled_face,"ruined":ruined},
 		"service":service.capture() if service else {}}
@@ -1086,12 +1089,15 @@ func restore_state(state: Dictionary) -> void:
 	actor = local_worker
 	_set_hand(mine.hand,mine.folds,mine.stock)
 	local_worker.carried_served = mine.served
-	var theirs: Dictionary = state.workers[1]
-	var other = network.remote_worker
-	other.hand = theirs.hand
-	other.dough_folds = theirs.folds
-	other.stock = theirs.stock
-	other.carried_served = theirs.served
+	# Saves from the two-player build carry one friend station; newer ones three.
+	for i in range(network.stations.size()):
+		var other = network.stations[i]
+		var theirs: Dictionary = state.workers[i+1] if i+1 < state.workers.size() else {}
+		other.hand = theirs.get("hand","")
+		other.dough_folds = theirs.get("folds",0)
+		other.stock = theirs.get("stock",0)
+		other.carried_served = theirs.get("served",false)
+		other.token = theirs.get("token","")
 
 func sync_dishes(states: Array) -> void:
 	var wanted := {}
@@ -1122,8 +1128,11 @@ func sync_dishes(states: Array) -> void:
 			if dragged_dough!=dough or dough.remaining>0.0:
 				dough.pose()
 
-func _stash_station_two() -> void:
-	var w = network.remote_worker
+func _stash_friend_stations() -> void:
+	for w in network.stations:
+		_stash_station(w)
+
+func _stash_station(w) -> void:
 	if w.hand=="":
 		return
 	for spot in STASH_SPOTS:
@@ -1135,7 +1144,7 @@ func _stash_station_two() -> void:
 			var body := spawn_dish(spot+Vector3.UP*ITEM_LIFT.get(w.hand,0.045),w.hand,next_dish_id,w.dough_folds,w.stock)
 			body.set_meta("served",w.carried_served)
 			next_dish_id += 1
-			announce("二号工位手上的%s已放回工作台。" % ITEM_NAMES[w.hand])
+			announce("%d 号工位手上的%s已放回工作台。" % [w.station,ITEM_NAMES[w.hand]])
 			w.hand = ""
 			w.dough_folds = 0
 			w.stock = 0
