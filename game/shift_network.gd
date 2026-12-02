@@ -11,6 +11,7 @@ const TOKEN_FILE := "user://player.cfg"
 const APRONS := ["294d3c","8a3b2a","2f4f7a","8a6d22"]
 const Worker = preload("res://shift_worker.gd")
 const Person = preload("res://customer.gd")
+const Layout = preload("res://layout_v3.gd")
 var shop
 var active := false
 var connecting := false
@@ -236,7 +237,7 @@ func shop_full() -> void:
 	network_status.text = "这家店已经有 4 个人了。"
 
 func _valid_pose(view: Transform3D) -> bool:
-	return view.is_finite() and absf(view.origin.x)<=8.1 and view.origin.z>=-3.0 and view.origin.z<=9.1 and view.origin.y>0.4 and view.origin.y<2.5 and absf(view.basis.determinant()-1.0)<0.02
+	return view.is_finite() and view.origin.x>=Layout.VALID_X_MIN and view.origin.x<=Layout.VALID_X_MAX and view.origin.z>=Layout.VALID_Z_MIN and view.origin.z<=Layout.VALID_Z_MAX and view.origin.y>0.4 and view.origin.y<2.5 and absf(view.basis.determinant()-1.0)<0.02
 
 @rpc("any_peer","call_remote","unreliable_ordered",1)
 func worker_pose(view: Transform3D) -> void:
