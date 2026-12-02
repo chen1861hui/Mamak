@@ -67,9 +67,21 @@ func build(owner_shop, shop_art, grill: Node3D) -> void:
 	var steel: Material = art.material("a2aaa7",0.45,0.36)
 	till = art.surface(self,Layout.TILL_POS,Layout.TILL_SIZE,"till")
 	till.rotation.y = PI/2
-	art.box(till,Vector3.ZERO,Vector3(1.25,0.94,0.63),green)
+	var charcoal: Material = art.material("333935",0.10,0.43)
+	art.box(till,Vector3(0,-0.432,0),Vector3(1.21,0.108,0.59),charcoal)
+	art.box(till,Vector3(0,0.03,0),Vector3(1.25,0.846,0.63),green)
+	for y in [-0.32,0.37]:
+		art.box(till,Vector3(0,y,0.318),Vector3(1.22,0.013,0.006),art.material("c2a36a",0.4,0.40))
+	art.sign_text(till,Vector3(0,0.062,0.322),"BAYAR",0.0037,Color("f3e2b9"))
+	var drawer = art.box(till,Vector3(0,0.561,-0.04),Vector3(0.49,0.112,0.34),charcoal)
+	art.box(drawer,Vector3(0,0,-0.171),Vector3(0.43,0.062,0.006),steel)
+	art.box(drawer,Vector3(0,0.014,-0.178),Vector3(0.115,0.011,0.015),charcoal)
+	var printer = art.box(till,Vector3(0.427,0.578,0.024),Vector3(0.155,0.129,0.183),charcoal)
+	art.box(printer,Vector3(0,0.065,-0.031),Vector3(0.102,0.004,0.013),steel)
+	var slip = art.box(printer,Vector3(0,0.084,-0.029),Vector3(0.084,0.038,0.002),art.material("ede5cf"))
+	slip.rotation.x = -0.24
 	art.box(till,Vector3(0,0.49,0),Vector3(1.30,0.045,0.70),steel)
-	art.box(till,Vector3(0,0.54,0),Vector3(0.44,0.07,0.29),green)
+	art.box(till,Vector3(0,0.626,0.05),Vector3(0.145,0.025,0.13),charcoal)
 	art.box(till,Vector3(0,0.64,0),Vector3(0.065,0.20,0.07),steel)
 	var display = art.box(till,Vector3(0,0.79,0),Vector3(0.47,0.26,0.055),green)
 	var screen_hit := CollisionShape3D.new()
@@ -82,14 +94,19 @@ func build(owner_shop, shop_art, grill: Node3D) -> void:
 	var screen = art.box(display,Vector3(0,0,-0.032),Vector3(0.42,0.21,0.012),art.material("213830"))
 	receipt = art.sign_text(screen,Vector3(0,0,-0.008),"RESIT",0.00082,Color("cde9cf"))
 	receipt.rotation.y = PI
+	var keypad = art.box(till,Vector3(0,0.529,-0.254),Vector3(0.36,0.038,0.151),charcoal)
 	for row in range(3):
-		for col in range(4):
-			art.box(till,Vector3(-0.055+col*0.036,0.52,-0.18-row*0.042),Vector3(0.029,0.024,0.032),green)
+		for col in range(8):
+			var key_tint: Material = green if col == 7 else steel
+			art.box(keypad,Vector3(-0.145+col*0.041,0.021,-0.046+row*0.043),Vector3(0.032,0.012,0.029),key_tint)
 	ticket = art.surface(grill,Vector3(0.83,0.77,-0.46),Vector3(0.28,0.26,0.040),"ticket")
 	art.box(ticket,Vector3(0,-0.22,-0.03),Vector3(0.030,0.25,0.025),steel)
 	art.box(ticket,Vector3(0,-0.04,-0.02),Vector3(0.28,0.35,0.025),green)
 	art.box(ticket,Vector3.ZERO,Vector3(0.25,0.24,0.015),art.material("f5ead1")).name = "Paper"
-	art.box(ticket,Vector3(0,0.113,0),Vector3(0.136,0.025,0.038),steel)
+	var clamp_bar = art.disc(ticket,Vector3(0,0.112,0.013),0.012,0.143,steel)
+	clamp_bar.rotation.z = PI/2
+	for x in [-0.055,0.055]:
+		art.box(ticket,Vector3(x,0.115,0.019),Vector3(0.009,0.035,0.009),steel)
 	art.sign_text(ticket,Vector3(0,0.018,0.014),"",0.00040,Color("332e28")).name = "Ink"
 	art.sign_text(ticket,Vector3(0,-0.166,0.004),"PESANAN",0.00045,Color("f5ead1"))
 	_build_sign(steel)
@@ -111,7 +128,7 @@ func _build_sign(steel: Material) -> void:
 func _build_computer(steel: Material) -> void:
 	# Supplier terminal on a small desk in the back corner of the kitchen.
 	var desk_base := Vector3(-3.9,0,-2.72)
-	var wood: Material = art.material("6d5238")
+	var wood: Material = art.worktop(Vector2(0.5,0.5),0.0,0.52,0.59)
 	art.box(self,desk_base+Vector3(0,0.73,0),Vector3(0.90,0.04,0.56),wood)
 	for x in [-0.41,0.41]:
 		for z in [-0.24,0.24]:
@@ -121,7 +138,13 @@ func _build_computer(steel: Material) -> void:
 	art.box(computer,Vector3(0,0.04,-0.08),Vector3(0.56,0.36,0.04),shell)
 	art.box(computer,Vector3(0,0.04,-0.058),Vector3(0.52,0.32,0.006),art.material("16322d",0.0,0.25))
 	art.box(computer,Vector3(0,-0.19,-0.10),Vector3(0.05,0.12,0.05),shell)
-	art.box(computer,Vector3(0,-0.255,0.10),Vector3(0.44,0.018,0.15),shell)
+	art.box(computer,Vector3(0,-0.259,-0.094),Vector3(0.195,0.021,0.121),shell)
+	var keys = art.box(computer,Vector3(0,-0.255,0.10),Vector3(0.38,0.018,0.133),shell)
+	var key_top: Material = art.material("68706b",0,0.55)
+	for row in range(4):
+		for col in range(12):
+			art.box(keys,Vector3(-.158+col*.029,0.011,-.044+row*.028),Vector3(.024,.008,.021),key_top)
+	art.box(computer,Vector3(0.261,-0.244,0.097),Vector3(.054,.036,.09),shell)
 	screen_text = art.sign_text(computer,Vector3(0,0.04,-0.053),"",0.00050,Color("bfeac8"))
 
 func announce(message: String) -> void:

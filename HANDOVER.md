@@ -109,3 +109,15 @@ powershell -ExecutionPolicy Bypass -File qa\regress.ps1 -Port 27419 -Pack build\
 ```
 
 单项也可直接跑：`qa/stall_smoke.gd`（练习与出餐，`--order`、`--bare`、`--plate-later`）、`qa/business_smoke.gd`（`--day`、`--limits`、`--plates`、`--patience`、`--layout`、`--stop=<时刻>` 后接 `--resume=<时刻>`，含 `sink_half` 水槽洗到一半与 `patience_low` 客人耐心即将耗尽，加 `--crash` 改为杀进程）、`qa/coop_smoke.gd`（`--host --phase=1`、`--guest`、`--host --phase=2`，共享 `MAMAK_COOP_QA` 目录，可用 `MAMAK_PORT` 指定端口）、`qa/layout_shots.gd`（非无头俯视/街角截图，设 `MAMAK_SHOTS`）、`qa/business_shots.gd`（非无头截图，设 `MAMAK_SHOTS`）。
+
+## 场景美术更新
+
+V3 街角店屋的室内已接入 [资产库](game/art/LIBRARY.md)。厨师从铁板前能看见折叠 roti 的焦斑、薄刃木柄铲和客席。备料台换成开架不锈钢台与有内腔的面碗，六个面球按库存显隐。出餐台用绿边搪瓷盘，洗盘后补回原来的盘叠。桌 01–06 使用红绿塑料椅、不锈钢桌和调味架；左墙依次是茶桶、咖喱展柜、面向员工的收银屏，上方设置菜单灯箱和足球电视。吊扇、灯管和浅绿墙砖见 [interior.gd](game/art/interior.gd)，工位与铁板见 [stall_art.gd](game/stall_art.gd)。
+
+顾客、送货 abang 和多人替身共用 [人物骨架](game/art/person_rig.gd)。顾客按存档中的编号选择外观，站、走、坐沿用原接口。六个外部模型的作者、下载页与 CC0 许可见 [CREDITS.md](game/art/CREDITS.md)。本次装修范围止于地面层室内，室外街景与全局光照由外景分支负责。
+
+同机位营业日对照保存在本工作树的 `shots/before-v3/` 和 `shots/after-v3/`，由 `qa/business_shots.gd` 实机拍摄。[补拍脚本](tools/art/interior_views.gd) 通过实际营业流程夹单、翻饼、等客付款，暂停在对应时刻拍摄黄昏铁板、出餐口看客席、20:45 纸单、收银员看向付款顾客四张图，输出在 `shots/after-v3/interior/`。九张独立[资产画廊截图](shots/gallery/)随分支提交。
+
+Windows Forward+ 导出的 PCK 为 5,302,236 字节（5.06 MiB）。在 RTX 5060 Ti 上用该 PCK 从工位看客席，1280×720，关闭垂直同步，16:30 和 20:45 各采样 240 帧，均约 180 fps；95% 帧耗时分别在 5.73 和 5.70 毫秒以内。
+
+完整源码回归使用 UDP 27420，49 组、722 项检查通过，结果为 `ALL GREEN`。日志为本工作树的 `build/regress-interior.log`。

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Interior = preload("res://art/interior.gd")
 var palette := {}
 const ATLAS = preload("res://worktop-atlas.png")
 const Layout = preload("res://layout_v3.gd")
@@ -11,6 +12,7 @@ func worktop(quadrant: Vector2, metal: float, rough: float, meters: float) -> Sh
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://worktop.gdshader")
 	mat.set_shader_parameter("atlas",ATLAS)
+	mat.set_shader_parameter("grain",preload("res://art/surface-grain.png"))
 	mat.set_shader_parameter("quadrant",quadrant)
 	mat.set_shader_parameter("metallicity",metal)
 	mat.set_shader_parameter("surface_roughness",rough)
@@ -115,14 +117,24 @@ func build(stall: Node3D) -> Dictionary:
 		stations[spec[0]] = body
 		var work_y := 0.426 if spec[0]=="grill" else 0.48
 		box(body,Vector3(0,work_y,0),Vector3(2.04,0.04,1.14),steel)
-		box(body,Vector3(0,0,0),Vector3(1.9,0.8,1.0),steel)
-		box(body,Vector3(0,-0.19,0.503),Vector3(1.86,0.006,0.008),dark)
-		for leg in [-0.8,0.8]:
-			box(body,Vector3(leg,-0.41,0.38),Vector3(0.065,0.18,0.065),tube)
+		if spec[0] == "grill":
+			box(body,Vector3(0,-0.028,0),Vector3(1.91,0.856,1.01),steel)
+			box(body,Vector3(0,-0.42,0),Vector3(1.79,0.151,0.92),dark)
+			box(body,Vector3(0,0.306,0.508),Vector3(1.87,0.186,0.012),tube)
+		else:
+			Interior.mount(body, Interior.BENCH.instantiate(), Vector3(0,-0.5,0))
+		for side in [-1,1]:
+			var rim := disc(body,Vector3(0,work_y+0.006,side*.558),0.012,2.012,tube)
+			rim.rotation.z = PI/2
 	var g: Node3D = stations.grill
-	var iron := worktop(Vector2(0.5,0),0.32,0.45,0.76)
+	var iron := worktop(Vector2(0.5,0),0.48,0.35,0.92)
 	disc(g,Vector3(0,0.465,0.06),0.445,0.037,dark)
 	disc(g,Vector3(0,0.487,0.06),0.465,0.029,iron)
+	var lip := TorusMesh.new()
+	lip.inner_radius = 0.454
+	lip.outer_radius = 0.467
+	var rolled := part(g,lip,Vector3(0,0.500,0.06),material("51483b",0.63,0.36))
+	rolled.scale.y = 0.68
 	for n in range(12):
 		box(g,Vector3(-0.30+n*0.054,0.30,0.506),Vector3(0.032,0.083,0.005),dark)
 	box(g,Vector3(0,0.54,-0.53),Vector3(2.0,0.11,0.045),steel)
@@ -131,22 +143,26 @@ func build(stall: Node3D) -> Dictionary:
 		bezel.rotation.x=PI/2
 		disc(bezel,Vector3(0,0.026,0),0.046,0.034,dark)
 		box(bezel,Vector3(0,0.046,0.018),Vector3(0.006,0.004,0.025),cream)
-	_prep_tray(g,Vector3(-0.72,0.446,-0.25),steel)
+	Interior.mount(g,Interior.TOWEL.instantiate(),Vector3(-0.73,0.446,-0.23),-0.13)
 	_condiment_pot(g,Vector3(0.72,0.446,-0.23),steel)
 	var prep: Node3D = stations.prep
 	var bowl := surface(prep,Vector3(-0.55,0.58,-0.26),Vector3(0.43,0.17,0.43),"bowl")
 	bowl.add_to_group("counter_props")
-	disc(prep,Vector3(-0.55,0.57,-0.26),0.13,0.16,steel,0.23)
-	stations["bowl_fill"] = disc(prep,Vector3(-0.55,0.651,-0.26),0.206,0.007,material("c9c3b4",0.5,0.35))
-	# Portioned dough balls resting in the bowl; one hides per portion taken.
+	Interior.mount(prep,Interior.BOWL.instantiate(),Vector3(-0.55,0.50,-0.26))
+	stations["bowl_fill"] = disc(prep,Vector3(-0.55,0.515,-0.26),0.10,0.002,material("c3b896",0.25,0.23))
 	var portion := SphereMesh.new()
-	portion.radius = 0.05
-	portion.height = 0.066
+	portion.radius = 0.055
+	portion.height = 0.078
 	var balls: Array[Node3D] = []
+	var dough := material("e2cd9e",0.0,0.36)
 	for i in range(6):
-		var a := TAU*i/6.0 + 0.3
-		var ball := part(prep,portion,Vector3(-0.55+cos(a)*0.095,0.668+0.006*(i%2),-0.26+sin(a)*0.095),material("e3d5b5",0,0.49))
-		ball.scale.x = 1.08
+		var angle := TAU*i/5.0 + 0.18
+		var radius := 0.111 if i < 5 else 0.016
+		var h := 0.568 if i < 5 else 0.556
+		var pos := Vector3(-0.55+cos(angle)*radius,h,-0.26+sin(angle)*radius)
+		var ball := part(prep,portion,pos,dough)
+		ball.scale = Vector3(1.07,0.97 + 0.06*(i%2),0.96)
+		ball.rotation.y = angle
 		balls.append(ball)
 	stations["bowl_balls"] = balls
 	for x in [0.45,0.7]:
@@ -173,6 +189,9 @@ func build(stall: Node3D) -> Dictionary:
 		for side in [-1, 1]:
 			var digits := sign_text(number_plate, Vector3(0, 0, side * 0.018), "%02d" % number, 0.00145, Color("cfd4cf") if spec.locked else Color("fff1d6"))
 			digits.rotation.y = PI if side < 0 else 0.0
+		if number <= 6:
+			Interior.dining(table,number,Layout.TABLE_SIZE)
+			continue
 		box(table, Vector3(0, 0.36, 0), Vector3(Layout.TABLE_SIZE.x, 0.08, Layout.TABLE_SIZE.z), material("8f948f", 0.2, 0.5) if spec.locked else steel)
 		for x in [-0.52, 0.52]:
 			for z in [-0.31, 0.31]:
@@ -188,17 +207,13 @@ func build(stall: Node3D) -> Dictionary:
 
 func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, cream: Material, metal: Material, dark: Material, steel: Material, red: Material) -> void:
 	# Interior tiled floor, wrapping five-foot way, awning expansion pad and service lane.
-	var tile := material("ddd7c6", 0.0, 0.58)
+	var tile := Interior.floor_finish()
 	var walkway := material("bcbdb3", 0.0, 0.75)
 	var expansion_pad := material("cfc7b2", 0.0, 0.78)
 	var lane := material("6f7470", 0.0, 0.85)
 	var kerb_white := material("e4e2d8", 0.0, 0.75)
 	var kerb_black := material("272b2a", 0.0, 0.75)
 	box(stall, Vector3(0.0, -0.05, 1.68), Vector3(12.2, 0.10, 9.76), tile)
-	for x in range(-6, 7):
-		box(stall, Vector3(x, 0.003, 1.68), Vector3(0.014, 0.005, 9.6), metal)
-	for z in range(-3, 7):
-		box(stall, Vector3(0.0, 0.003, z), Vector3(12.0, 0.005, 0.014), metal)
 	# Wrapping five-foot way (front + right side) and neighbour front apron.
 	box(stall, Vector3(-3.0, -0.045, 7.50), Vector3(22.2, 0.09, 2.04), walkway)
 	box(stall, Vector3(7.05, -0.045, 2.64), Vector3(2.10, 0.09, 11.70), walkway)
@@ -229,11 +244,7 @@ func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, cream:
 	box(stall, Vector3(Layout.BACK_DOOR_CENTER.x, Layout.BACK_DOOR_HEIGHT + lintel_h * 0.5, Layout.SHOP_Z_MIN), Vector3(door_w, lintel_h, 0.16), masonry)
 	box(stall, Vector3(Layout.BACK_DOOR_CENTER.x, Layout.BACK_DOOR_HEIGHT, Layout.SHOP_Z_MIN), Vector3(door_w + 0.08, 0.06, 0.20), dark)
 	box(stall, Vector3(4.02, 1.15, -3.26), Vector3(1.06, 2.28, 0.06), material("5d6c64"))
-	var sill := material("b9c5bb", 0.04, 0.30)
-	box(stall, Vector3(-0.725, 0.48, -3.025), Vector3(10.50, 0.96, 0.03), sill)
-	box(stall, Vector3(-0.725, 0.975, -3.015), Vector3(10.52, 0.032, 0.06), steel)
-	box(stall, Vector3(0.0, 2.92, -3.01), Vector3(5.1, 0.42, 0.06), paint)
-	sign_text(stall, Vector3(0.0, 2.92, -2.965), "KEDAI   MAMAK", 0.0040, Color("ffedbb"))
+	Interior.wall_finishes(self,stall,paint)
 	# Open-side square columns (green lower base + cream upper shaft).
 	for col in Layout.COLUMNS:
 		var cbody := surface(stall, col[0], col[1], "wall")
@@ -241,7 +252,7 @@ func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, cream:
 		box(cbody, Vector3(0, -sz.y * 0.5 + 0.55, 0), Vector3(sz.x, 1.10, sz.z), paint)
 		box(cbody, Vector3(0, 0.55, 0), Vector3(sz.x, sz.y - 1.10, sz.z), masonry)
 	# Left party wall stations: drinks bar (teh tarik), curry display cabinet, menu board & TV.
-	_build_left_counters(stall, steel, paint, dark, metal, red)
+	_build_left_counters(stall)
 	# Overhead lighting (ground-floor ceiling tubes).
 	for lz in [-1.0, 2.4, 5.2]:
 		for lx in [-2.6, 1.4, 4.6]:
@@ -250,8 +261,8 @@ func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, cream:
 			var bulb := disc(stall, Vector3(lx, 3.17, lz), 0.022, 1.12, daylight.tube_glass)
 			bulb.rotation.z = PI / 2
 			bulb.add_to_group("upper_storey")
-	for lpos in [Vector3(-2.4, 2.75, -0.8), Vector3(1.6, 2.75, -0.8), Vector3(0.5, 2.75, 3.2), Vector3(4.2, 2.75, 4.2)]:
-		var light := lamp(stall, lpos, Color("fff0d5"), 1.05, 7.6)
+	for lpos in [Vector3(-2.1, 2.70, -0.8), Vector3(1.6, 2.70, -0.8), Vector3(-4.4, 2.70, 3.3), Vector3(0.5, 2.75, 3.2), Vector3(4.2, 2.75, 4.2)]:
+		var light := lamp(stall, lpos, Color("fff1d9") if lpos.z > 0 else Color("faf5e7"), 1.05, 6.6)
 		light.shadow_enabled = lpos.z < 0.0
 		light.shadow_bias = 0.03
 		light.light_size = 0.15
@@ -305,36 +316,18 @@ func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, cream:
 		for dwx in [-1.4, 1.4]:
 			box(upper, Vector3(nx + dwx, 5.50, 6.55), Vector3(1.5, 1.2, 0.08), daylight.window_glass)
 
-func _build_left_counters(stall: Node3D, steel: Material, paint: Material, dark: Material, metal: Material, red: Material) -> void:
+func _build_left_counters(stall: Node3D) -> void:
 	# Drinks bar (teh tarik station, prop only).
 	var bar := surface(stall, Layout.DRINKS_BAR_POS, Layout.DRINKS_BAR_SIZE, "fixture")
-	box(bar, Vector3.ZERO, Layout.DRINKS_BAR_SIZE - Vector3(0.04, 0.04, 0.04), steel)
-	box(bar, Vector3(0, 0.49, 0), Vector3(Layout.DRINKS_BAR_SIZE.x + 0.02, 0.04, Layout.DRINKS_BAR_SIZE.z + 0.02), steel)
-	disc(bar, Vector3(0.0, 0.72, -0.45), 0.18, 0.42, metal)
-	disc(bar, Vector3(0.0, 0.94, -0.45), 0.19, 0.03, dark)
-	for mz in [0.15, 0.45]:
-		disc(bar, Vector3(0.08, 0.58, mz), 0.055, 0.13, steel)
-	for tz in [0.68, 0.80]:
-		disc(bar, Vector3(-0.08, 0.56, tz), 0.042, 0.10, red)
-	# Curry display cabinet (prop only).
+	var drinks := Interior.mount(bar,Interior.DRINKS.instantiate(),Vector3(0,-Layout.DRINKS_BAR_POS.y,0),PI/2)
+	drinks.scale = Vector3(1.01,0.98/0.88,1.04)
 	var curry := surface(stall, Layout.CURRY_DISPLAY_POS, Layout.CURRY_DISPLAY_SIZE, "fixture")
-	box(curry, Vector3.ZERO, Layout.CURRY_DISPLAY_SIZE - Vector3(0.04, 0.04, 0.04), steel)
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.84, 0.92, 0.90, 0.34)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.roughness = 0.15
-	box(curry, Vector3(0, 0.74, 0), Vector3(0.62, 0.48, 1.85), glass)
-	var tray_tints := ["b5621e", "944018", "c48c2b", "7e351a"]
-	for i in range(4):
-		var tz := -0.66 + i * 0.44
-		box(curry, Vector3(0.02, 0.54, tz), Vector3(0.46, 0.07, 0.36), steel)
-		box(curry, Vector3(0.02, 0.58, tz), Vector3(0.42, 0.02, 0.32), material(tray_tints[i]))
-	# Party-wall menu board and football TV prop.
-	var menu := box(stall, Vector3(-5.85, 2.25, 4.45), Vector3(0.05, 0.72, 1.95), paint)
-	var mtext := sign_text(menu, Vector3(0.032, 0.0, 0.0), "ROTI CANAI   RM 2.00\nTEH TARIK    RM 2.50", 0.0014, Color("fff1d6"))
-	mtext.rotation.y = PI / 2
-	var tv := box(stall, Vector3(-5.85, 2.32, 2.25), Vector3(0.06, 0.68, 1.15), dark)
-	box(tv, Vector3(0.032, 0.0, 0.0), Vector3(0.01, 0.60, 1.06), material("2c7a42", 0.0, 0.25))
+	var cabinet := Interior.mount(curry,Interior.CURRY.instantiate(),Vector3(0,-Layout.CURRY_DISPLAY_POS.y,0),PI/2)
+	cabinet.scale = Vector3(1.26,0.98/0.88,1.0)
+	var menu := Interior.mount(stall,Interior.Fixtures.menu_board(),Vector3(-5.73,1.90,4.45),PI/2)
+	menu.scale = Vector3.ONE*1.33
+	var tv := Interior.mount(stall,Interior.Fixtures.wall_tv(),Vector3(-5.69,1.97,2.25),PI/2)
+	tv.scale = Vector3.ONE*1.25
 
 func plate(parent: Node3D) -> Node3D:
 	if not plate_mesh:
@@ -352,9 +345,9 @@ func plate(parent: Node3D) -> Node3D:
 		for ring in range(section.size()):
 			for seg in range(SEGMENTS):
 				var a := TAU*seg/SEGMENTS
-				var glaze := Color("365c53") if ring>=5 and ring<=7 else Color("e9e7d9")
+				var glaze := Color("205844") if ring in [3,5,6,7] else Color("f4edd4")
 				tool.set_color(glaze)
-				tool.add_vertex(Vector3(section[ring].x*cos(a),section[ring].y,section[ring].x*sin(a)))
+				tool.add_vertex(Vector3(section[ring].x*0.74*cos(a),section[ring].y,section[ring].x*0.74*sin(a)))
 		for ring in range(section.size()-1):
 			for seg in range(SEGMENTS):
 				var next := (seg+1)%SEGMENTS
@@ -367,23 +360,6 @@ func plate(parent: Node3D) -> Node3D:
 	glaze_material.vertex_color_use_as_albedo = true
 	return part(parent,plate_mesh,Vector3.ZERO,glaze_material)
 
-func _prep_tray(parent: Node3D, base: Vector3, steel: Material) -> void:
-	var tray := Node3D.new()
-	parent.add_child(tray)
-	tray.position = base
-	box(tray,Vector3(0,0.008,0),Vector3(0.42,0.016,0.31),steel)
-	for x in [-0.206,0.206]:
-		box(tray,Vector3(x,0.043,0),Vector3(0.009,0.078,0.31),steel)
-	for z in [-0.151,0.151]:
-		box(tray,Vector3(0,0.043,z),Vector3(0.42,0.078,0.009),steel)
-	var dough := SphereMesh.new()
-	dough.radius = 0.057
-	dough.height = 0.077
-	for x in [-0.125,0.0,0.123]:
-		for z in [-0.057,0.06]:
-			var ball := part(tray,dough,Vector3(x,0.052,z),material("e3d5b5",0,0.49))
-			ball.scale.x = 1.06+x*0.23
-
 func _condiment_pot(parent: Node3D, base: Vector3, steel: Material) -> void:
 	var pot := Node3D.new()
 	parent.add_child(pot)
@@ -394,8 +370,8 @@ func _condiment_pot(parent: Node3D, base: Vector3, steel: Material) -> void:
 	rim.inner_radius = 0.123
 	rim.outer_radius = 0.134
 	part(pot,rim,Vector3(0,0.158,0),steel)
-	var ladle := disc(pot,Vector3(0.066,0.212,-0.018),0.006,0.23,steel)
-	ladle.rotation.z = -0.45
+	var ladle := disc(pot,Vector3(-0.064,0.207,0.015),0.006,0.21,steel)
+	ladle.rotation.z = 0.56
 
 func _street(stall: Node3D, glass: Material, forest: Material, plaster: Material, red: Material, cream: Material, tube: Material, dark: Material) -> void:
 	# Road lane markings on main street (+Z) and side street (+X).
@@ -460,10 +436,12 @@ func spatula(parent: Node3D) -> Node3D:
 	shaft.position.z = 0.060
 	shaft.rotation.x = -0.27
 	box(shaft, Vector3(0,0.005,0.092), Vector3(0.030,0.009,0.19), steel)
+	var collar := disc(shaft,Vector3(0,0.006,0.168),0.0205,0.029,steel)
+	collar.rotation.x = PI/2
 	var grip := disc(shaft, Vector3(0,0.006,0.249),0.023,0.18,worktop(Vector2(0.5,0.5),0.0,0.47,0.18),0.018)
 	grip.rotation.x=PI/2
 	grip.scale.z=0.78
-	for z in [-0.052,0.052]:
+	for z in [-0.046,0.050]:
 		disc(shaft,Vector3(0,0.023,0.249+z),0.0045,0.002,steel)
 	return tool
 
@@ -475,18 +453,16 @@ func roti(parent: Node3D) -> Node3D:
 	crust.set_shader_parameter("atlas",ATLAS)
 	if not roti_mesh:
 		roti_mesh = _bake_roti_mesh()
-	var top := part(bread,roti_mesh,Vector3(0,0.006,0),crust)
-	for layer in range(2):
-		var fold := disc(top,Vector3(0,-0.005-layer*0.003,0),0.198-layer*0.004,0.003,crust)
-		fold.rotation.y = 0.11*(layer+1)
+	part(bread,roti_mesh,Vector3(0,0.006,0),crust)
 	return bread
 
 func _bake_roti_mesh() -> ArrayMesh:
 	# Closely spaced outer rings roll a thin irregular edge beneath the puffed centre.
-	var profile := [Vector2(0.001,0.010),Vector2(0.033,0.014),Vector2(0.068,0.017),
-		Vector2(0.103,0.014),Vector2(0.140,0.012),Vector2(0.168,0.015),
-		Vector2(0.188,0.009),Vector2(0.201,0.004),Vector2(0.198,-0.001),
-		Vector2(0.185,-0.003),Vector2(0.001,-0.003)]
+	var profile := [Vector2(0.001,0.012),Vector2(0.021,0.015),Vector2(0.046,0.017),
+		Vector2(0.071,0.019),Vector2(0.094,0.013),Vector2(0.110,0.014),
+		Vector2(0.122,0.010),Vector2(0.127,0.006),Vector2(0.124,0.004),
+		Vector2(0.127,0.002),Vector2(0.123,0.000),Vector2(0.125,-0.002),
+		Vector2(0.119,-0.004),Vector2(0.001,-0.004)]
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	const SEGMENTS := 80
@@ -494,12 +470,13 @@ func _bake_roti_mesh() -> ArrayMesh:
 		var radius: float = profile[ring].x
 		for seg in range(SEGMENTS):
 			var a := TAU*seg/SEGMENTS
-			var x := radius*cos(a)
-			var z := radius*sin(a)
+			var corrugation := 1.0 + 0.012*cos(11*a+ring*.4) + 0.009*sin(17*a)
+			var x := radius*signf(cos(a))*pow(absf(cos(a)),0.41)*corrugation
+			var z := radius*signf(sin(a))*pow(absf(sin(a)),0.45)*corrugation
 			var puff := maxf(0.0,sin(x*50+cos(z*27))*cos(z*51+x*13))
 			var h: float = profile[ring].y
 			if ring < 8:
-				h += 0.010*puff*smoothstep(0.0,0.045,radius)
+				h += 0.007*puff*smoothstep(0.0,0.045,radius)
 			tool.add_vertex(Vector3(x,h,z))
 	for ring in range(profile.size()-1):
 		for seg in range(SEGMENTS):
