@@ -330,7 +330,7 @@ func finish_order(bare := false):
 	if "--cashier-photo" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
 		check(root.get_texture().get_image().save_jpg(OS.get_environment("MAMAK_SHOTS").path_join("checkout.jpg"),0.93)==OK,"cashier view captured")
-	check(not is_instance_valid(dish) if bare else dish.get_meta("item")=="plate","table retains only a plate that was actually used")
+	check(not is_instance_valid(dish) if bare else dish.get_meta("item")=="dirty","table retains only a dirty plate that was actually used")
 	await use_key(KEY_E)
 	await use_key(KEY_E)
 	check(scene.service.revenue_sen==200,"exactly one receipt paid")

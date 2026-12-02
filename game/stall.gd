@@ -3,6 +3,7 @@ extends Node3D
 const Art = preload("res://stall_art.gd")
 const Service = preload("res://service.gd")
 const Diner = preload("res://diner.gd")
+const Dishwash = preload("res://dishwash.gd")
 const READY := 4.0
 const BURN := 11.0
 const REACH := 3.2
@@ -21,6 +22,7 @@ const ITEM_LIFT := {"crate":0.163}
 const STASH_SPOTS := [Vector3(-1.62,1.003,-0.18),Vector3(-2.15,1.003,-0.22),Vector3(-1.62,1.003,0.30),
 	Vector3(1.62,1.003,-0.22),Vector3(2.15,1.003,-0.22),Vector3(2.62,1.003,-0.28)]
 var art := Art.new()
+var dishwash := Dishwash.new()
 var stations: Dictionary
 var tables := {}
 var player := CharacterBody3D.new()
@@ -31,7 +33,7 @@ var prep_ball: PrepDough:
 		if _tag()=="dough":
 			return hit.collider.get_node("Item/Dough")
 		return null
-const ITEM_NAMES := {"":"空手","mix":"面料","raw":"生饼","plate":"空盘","meal":"一盘 roti kosong","cooked":"熟饼","crate":"面料箱"}
+const ITEM_NAMES := {"":"空手","mix":"面料","raw":"生饼","plate":"空盘","dirty":"脏盘子","meal":"一盘 roti kosong","cooked":"熟饼","crate":"面料箱"}
 var tips := ConfigFile.new()
 var tips_file := "user://kitchen-tips.cfg"
 var tip_key := ""
@@ -71,6 +73,10 @@ var drag_action := ""
 var drag := Vector2.ZERO
 var furthest_push := 0.0
 var dragged_dough: PrepDough
+var scrub_sign := 0
+var scrub_span := 0.0
+var scrub_last_dir := 0
+var scrub_turns := 0
 var pending := ""
 var paused := false
 var hit: Dictionary:
@@ -107,6 +113,8 @@ func _ready() -> void:
 	if tips_file!="" and FileAccess.file_exists(tips_file):
 		tips.load(tips_file)
 	stations = art.build(self)
+	add_child(dishwash)
+	dishwash.build(art,stations.plate,Service.PLATE_COUNT)
 	for child in get_children():
 		if child is StaticBody3D and child.get_meta("tag","")=="table":
 			tables[int(child.get_meta("table_number"))] = child
@@ -297,6 +305,7 @@ func _start_shift(with_order: bool) -> void:
 		player.position = Vector3(0,0.90,-1.45)
 		player.rotation.y = PI
 		show_bowl(6)
+		show_stack(Service.PLATE_COUNT)
 	started = true
 	network.show_lobby(false)
 	start.text = "继续本局"
@@ -358,6 +367,19 @@ func _input(event: InputEvent) -> void:
 			furthest_push = maxf(furthest_push,-drag.y)
 			if drag_action=="knead" and is_instance_valid(dragged_dough) and dragged_dough.remaining<=0.0:
 				dragged_dough.pose(clampf(-drag.y/55.0,0.0,1.0))
+			elif drag_action=="wash":
+				if absf(event.relative.x) > 0.0:
+					var s := 1 if event.relative.x > 0.0 else -1
+					if s == scrub_sign:
+						scrub_span += absf(event.relative.x)
+					else:
+						scrub_sign = s
+						scrub_span = absf(event.relative.x)
+					if scrub_span >= 40.0 and scrub_sign != scrub_last_dir:
+						if scrub_last_dir != 0:
+							scrub_turns += 1
+						scrub_last_dir = scrub_sign
+				dishwash.preview_scrub(clampf(drag.x/60.0,-1.0,1.0))
 		else:
 			player.rotate_y(-event.relative.x*0.0024)
 			cam.rotation.x = clampf(cam.rotation.x-event.relative.y*0.0024,-1.4,1.3)
@@ -370,11 +392,20 @@ func _input(event: InputEvent) -> void:
 				dragged_dough = prep_ball
 				drag = Vector2.ZERO
 				furthest_push = 0.0
+				scrub_sign = 0
+				scrub_span = 0.0
+				scrub_last_dir = 0
+				scrub_turns = 0
 		elif drag_action != "":
-			if drag_action!=_cooking_action() or (drag_action!="flip" and dragged_dough!=prep_ball):
+			if drag_action!=_cooking_action() or (drag_action in ["knead","stretch"] and dragged_dough!=prep_ball):
 				_end_drag()
 				return
-			if (drag_action=="knead" and furthest_push>=34 and drag.y+furthest_push>=24) or (drag_action=="stretch" and absf(drag.x)>48) or (drag_action=="flip" and drag.y < -40):
+			if drag_action=="wash":
+				if scrub_turns >= maxi(1, Dishwash.SCRUBS - dishwash.scrubs):
+					pending = "wash_all"
+				else:
+					_tell("动作幅度不足")
+			elif (drag_action=="knead" and furthest_push>=34 and drag.y+furthest_push>=24) or (drag_action=="stretch" and absf(drag.x)>48) or (drag_action=="flip" and drag.y < -40):
 				pending = drag_action
 			else:
 				_tell("动作幅度不足")
@@ -383,8 +414,14 @@ func _input(event: InputEvent) -> void:
 func _end_drag() -> void:
 	if drag_action=="knead" and is_instance_valid(dragged_dough):
 		dragged_dough.pose()
+	elif drag_action=="wash":
+		dishwash._pose()
 	drag_action = ""
 	dragged_dough = null
+	scrub_sign = 0
+	scrub_span = 0.0
+	scrub_last_dir = 0
+	scrub_turns = 0
 
 func _cooking_action() -> String:
 	if hand!="":
@@ -393,6 +430,8 @@ func _cooking_action() -> String:
 		return "knead" if prep_ball.folds < PrepDough.FOLDS else "stretch"
 	if _tag()=="grill" and bread and not flipping and not ruined and minf(heat[0],heat[1])<READY:
 		return "flip"
+	if _tag()=="sink" and dishwash.needs_scrub():
+		return "wash"
 	return ""
 
 func _physics_process(dt: float) -> void:
@@ -401,6 +440,7 @@ func _physics_process(dt: float) -> void:
 	network.tick(dt)
 	for dough in get_tree().get_nodes_in_group("working_dough"):
 		dough.advance(dt)
+	dishwash.advance(dt)
 	tip_left = maxf(0,tip_left-dt)
 	if service and not network.is_guest():
 		var was_over := _summary_active()
@@ -485,6 +525,10 @@ func _act(action: String) -> void:
 			_stretch()
 	elif action=="flip" and _tag()=="grill" and bread and not ruined and hand=="" and not flipping:
 		_flip()
+	elif action=="wash" and _tag()=="sink" and hand=="" and dishwash.needs_scrub() and dishwash.remaining<=0.0:
+		dishwash.scrub()
+	elif action=="wash_all" and _tag()=="sink" and hand=="" and dishwash.needs_scrub():
+		dishwash.scrub_complete()
 
 func _tag() -> String:
 	return "" if hit.is_empty() or not is_instance_valid(hit.collider) or hit.collider.is_queued_for_deletion() else str(hit.collider.get_meta("tag",""))
@@ -527,6 +571,8 @@ func item_model(parent: Node3D, item: String, folds := 0) -> Node3D:
 		return art.roti(parent)
 	if item=="crate":
 		return art.crate(parent)
+	if item=="dirty":
+		return dishwash.dirty_plate(parent)
 	return _dish(parent,item!="plate",item!="cooked")
 
 func _set_hand(item: String, folds := 0, stock := 0) -> void:
@@ -588,7 +634,7 @@ func _can_place(free: bool) -> bool:
 		return false
 	if (free or tag in ["counter","ground"]) and hit.normal.y < 0.8:
 		return false
-	if tag=="table" and hand in ["mix","raw","crate"]:
+	if tag=="table" and hand in ["mix","raw","crate","dirty"]:
 		return false
 	var p := _drop_point(free)
 	for prop in get_tree().get_nodes_in_group("counter_props"):
@@ -671,8 +717,14 @@ func finish_meal(id: int) -> void:
 		return
 	dish.set_meta("eating",false)
 	if dish.get_meta("item")=="meal":
-		dish.set_meta("item","plate")
-		dish.get_node("Item/Food").queue_free()
+		dish.set_meta("item","dirty")
+		var old := dish.get_node_or_null("Item")
+		if old:
+			old.name = "OldItem"
+			old.queue_free()
+		var model := item_model(dish,"dirty")
+		model.name = "Item"
+		model.position.y = -ITEM_LIFT.get("dirty",0.045)
 	else:
 		dish.remove_from_group("dishes")
 		dish.queue_free()
@@ -725,6 +777,21 @@ func leftover_food() -> int:
 func show_bowl(stock: int) -> void:
 	for i in range(stations.bowl_balls.size()):
 		stations.bowl_balls[i].visible = i < stock
+
+func show_stack(count: int) -> void:
+	dishwash.show_stack(count)
+
+func dirty_plate_count() -> int:
+	var count := 0
+	if dishwash.has_plate and dishwash.scrubs < Dishwash.SCRUBS:
+		count += 1
+	for w in _workers():
+		if w.hand == "dirty":
+			count += 1
+	for d in get_tree().get_nodes_in_group("dishes"):
+		if d.get_meta("item") == "dirty":
+			count += 1
+	return count
 
 var carried_served: bool:
 	get: return actor.carried_served
@@ -812,6 +879,7 @@ func _tutorial(action: String) -> String:
 		"knead": return "按住左键向上推、拉回再松手，揉面三次。" if gestures else "按 E 推压回折。等面团回弹后继续，共三次。"
 		"stretch": return "按住左键横划，把揉好的面团甩开。" if gestures else "再按一次 E，把揉好的面团甩开。"
 		"flip": return "按住左键向上划，翻到另一面。" if gestures else "按 E 翻面，煎到两面金黄。"
+		"wash": return "按住左键左右来回擦洗三次，松手洗净，再按 E 取出。" if gestures else "按 E 擦洗盘子，等一下再按，共三次，洗净后按 E 取出。"
 		"placement": return "瞄准空位，R 旋转，左键放下，F 取消。"
 	return ""
 
@@ -871,16 +939,44 @@ func _use() -> void:
 					_tell("")
 				elif hand=="plate":
 					_tell("饼还没熟")
+			elif bread and hand=="dirty":
+				_tell("脏盘子不能装餐，先拿到水槽洗干净。")
 			else:
 				_tell("需要生饼")
 		"stack":
 			if hand=="":
+				if service and not service.take_plate():
+					_tell("盘叠空了，去厨房右后角水槽洗脏盘子。")
+					return
 				carried_served = false
 				_set_hand("plate")
 			elif hand=="plate":
+				if service:
+					service.return_plate()
 				_set_hand("")
 			elif hand=="cooked":
+				if service and not service.take_plate():
+					_tell("盘叠空了，去厨房右后角水槽洗脏盘子。")
+					return
 				_set_hand("meal")
+			elif hand=="dirty":
+				_tell("脏盘子不能放回盘叠，先拿到水槽洗干净。")
+		"sink":
+			if hand=="dirty":
+				if dishwash.has_plate:
+					_tell("水槽里已经有盘子了，先洗完拿出来。")
+				else:
+					dishwash.put_plate()
+					_set_hand("")
+			elif hand=="":
+				if dishwash.is_clean():
+					dishwash.take_plate()
+					carried_served = false
+					_set_hand("plate")
+				elif not dishwash.has_plate:
+					_tell("拿脏盘子到这里按 E 洗。")
+			elif hand=="plate":
+				_tell("这个盘子已经是干净的。")
 		"table":
 			if hand in ["plate","meal","cooked"]:
 				_place()
@@ -889,7 +985,7 @@ func _use() -> void:
 				if g:
 					_tell(service.take_order(g))
 		"dish":
-			if hand in ["","cooked","plate"]:
+			if hand in ["","cooked","plate","dirty"]:
 				var body: StaticBody3D = hit.collider
 				if body.is_queued_for_deletion():
 					return
@@ -897,6 +993,9 @@ func _use() -> void:
 					_tell("客人正在用餐。")
 					return
 				var item: String = body.get_meta("item")
+				if (hand=="cooked" and item=="dirty") or (hand=="dirty" and item=="cooked"):
+					_tell("脏盘子不能装餐，先拿到水槽洗干净。")
+					return
 				if hand=="cooked" and item=="plate":
 					_set_hand("meal")
 				elif hand=="plate" and item=="cooked":
@@ -915,9 +1014,9 @@ func _update_hud() -> void:
 	status.text = "%s　·　已用面团 %d　·　报废 %d" % ["锅铲" if spatula.visible else ITEM_NAMES[hand],portions,lost]
 	if service:
 		goal.text = "%s　·　第 %d 天　·　%s　｜　钱箱 RM %.2f" % [art.daylight.clock_text(),service.day,service.objective(),service.wallet_sen/100.0]
-		status.text = "%s　·　面料碗 %d 份　·　已用面团 %d　·　报废 %d" % ["锅铲" if spatula.visible else ITEM_NAMES[hand],service.bowl_stock,portions,lost]
+		status.text = "%s　·　面料碗 %d 份　·　盘叠 %d　·　已用面团 %d　·　报废 %d" % ["锅铲" if spatula.visible else ITEM_NAMES[hand],service.bowl_stock,service.plate_stock,portions,lost]
 		if hand=="crate":
-			status.text = "面料箱 %d 份　·　面料碗 %d 份　·　已用面团 %d　·　报废 %d" % [actor.stock,service.bowl_stock,portions,lost]
+			status.text = "面料箱 %d 份　·　面料碗 %d 份　·　盘叠 %d　·　已用面团 %d　·　报废 %d" % [actor.stock,service.bowl_stock,service.plate_stock,portions,lost]
 	var action := ""
 	match _tag():
 		"guest": action = "E 与客人交谈"
@@ -945,7 +1044,34 @@ func _update_hud() -> void:
 				if hand=="":
 					action += "　·　Q 拿起"
 		"stack":
-			action = {"":"E 拿盘","plate":"E 还盘","cooked":"E 装盘"}.get(hand,"")
+			if hand=="dirty":
+				action = "脏盘子不能放回盘叠 · 去水槽洗"
+			elif hand=="plate":
+				action = "E 还盘"
+			elif hand in ["","cooked"]:
+				if not service:
+					action = "E 拿盘" if hand=="" else "E 装盘"
+				elif service.plate_stock>0:
+					action = "%s · 盘叠 %d 个" % ["E 拿盘" if hand=="" else "E 装盘", service.plate_stock]
+				else:
+					action = "盘叠空了 · 去水槽洗盘"
+		"sink":
+			if dishwash.has_plate:
+				if dishwash.scrubs < Dishwash.SCRUBS:
+					var shown := mini(Dishwash.SCRUBS, dishwash.scrubs + scrub_turns) if drag_action=="wash" else dishwash.scrubs
+					action = "洗盘 %d / %d" % [shown, Dishwash.SCRUBS]
+				elif dishwash.remaining > 0.0:
+					action = "冲洗中…"
+				elif hand=="":
+					action = "E 取出干净盘子"
+				else:
+					action = "水槽里有干净盘子 · 空手按 E 取出"
+			elif hand=="dirty":
+				action = "E 把脏盘子放进水槽"
+			elif hand=="plate":
+				action = "这个盘子已经干净了"
+			else:
+				action = "水槽 · 拿脏盘子来洗"
 		"dish":
 			var target: Node = hit.collider
 			var item: String = target.get_meta("item")
@@ -957,12 +1083,16 @@ func _update_hud() -> void:
 				action = "E 拿起" + ITEM_NAMES[item]
 			elif (hand=="cooked" and item=="plate") or (hand=="plate" and item=="cooked"):
 				action = "E 装盘"
+			elif (hand=="cooked" and item=="dirty") or (hand=="dirty" and item=="cooked"):
+				action = "脏盘子不能装餐 · 去水槽洗"
 		"table": action = "E 放下" if hand in ["plate","meal","cooked"] else ""
 		"grill":
 			if not bread:
 				action = "E 下锅" if hand=="raw" else ""
 			elif hand=="plate":
 				action = "E 装盘" if minf(heat[0],heat[1])>=READY else "饼还没熟"
+			elif hand=="dirty":
+				action = "脏盘子不能装餐 · 去水槽洗"
 	if bread:
 		var percent := int(clampf(heat[face]/READY,0,1)*100)
 		var other := int(clampf(heat[1-face]/READY,0,1)*100)
@@ -997,17 +1127,18 @@ func _show_summary() -> void:
 		return
 	if service.bankrupt:
 		summary_title.text = "经营结束"
-		summary_text.text = "没有可卖的餐点、原料和待收款，钱箱 RM %.2f 也不够再订一箱面料（RM %.2f）。\n这家店只能关门了。\n\n第 %d 天 · 服务 %d 位 · 营业额 RM %.2f · 采购 RM %.2f · 报废 %d 份" % [
-			s.wallet/100.0,Service.CRATE_PRICE_SEN/100.0,s.day,s.served,s.revenue/100.0,s.spend/100.0,s.lost]
+		summary_text.text = "没有可卖的餐点、原料和待收款，钱箱 RM %.2f 也不够再订一箱面料（RM %.2f）。\n这家店只能关门了。\n\n第 %d 天 · 服务 %d 位 · 流失 %d 位 · 营业额 RM %.2f · 采购 RM %.2f · 报废 %d 份" % [
+			s.wallet/100.0,Service.CRATE_PRICE_SEN/100.0,s.day,s.served,s.get("walked_out",0),s.revenue/100.0,s.spend/100.0,s.lost]
 		next_day.text = "放弃存档 · 重新开第一天" if not mirrored else "等待房主重新开店"
 	else:
 		summary_title.text = "第 %d 天收档" % s.day
 		var lines := PackedStringArray()
-		lines.append("服务客人 %d 位　·　营业额 RM %.2f" % [s.served,s.revenue/100.0])
+		lines.append("服务客人 %d 位　·　流失 %d 位　·　营业额 RM %.2f" % [s.served,s.get("walked_out",0),s.revenue/100.0])
 		lines.append("采购支出 RM %.2f　·　当日净额 RM %.2f" % [s.spend/100.0,(s.revenue-s.spend)/100.0])
 		lines.append("钱箱 RM %.2f" % (s.wallet/100.0))
 		lines.append("")
 		lines.append("面料：碗里 %d 份　·　箱内 %d 份　·　在途 %d 箱" % [s.bowl,s.crate_portions,s.transit])
+		lines.append("餐盘：盘叠干净 %d 个　·　待洗脏盘 %d 个" % [s.get("clean_plates",service.plate_stock),s.get("dirty_plates",0)])
 		lines.append("报废 %d 份　·　台面剩余食物 %d 件　·　桌上待收餐具 %d 个" % [s.lost,s.leftovers,s.dirty])
 		lines.append("冷藏检查：面料和 roti 可常温存放，今天无需收入冰箱。")
 		summary_text.text = "\n".join(lines)
@@ -1056,6 +1187,7 @@ func capture_state() -> Dictionary:
 		"workers":_workers().map(_worker_state),
 		"next_id":next_dish_id,"portions":portions,"lost":lost,"delivered":delivered,"dishes":dishes,
 		"grill":{"bread":bread!=null,"heat":heat.duplicate(),"face":settled_face,"ruined":ruined},
+		"sink":dishwash.capture(),
 		"service":service.capture() if service else {}}
 
 func apply_shared(state: Dictionary, animate_dt := 0.0) -> void:
@@ -1075,6 +1207,8 @@ func apply_shared(state: Dictionary, animate_dt := 0.0) -> void:
 	ruined = pan.ruined
 	if bread:
 		_color_bread()
+	if state.has("sink"):
+		dishwash.apply(state.sink)
 	if service and not state.service.is_empty():
 		service.apply(state.service,animate_dt)
 

@@ -51,6 +51,10 @@ func run():
 		await resume_from(arg("resume"))
 	elif "--limits" in OS.get_cmdline_user_args():
 		await limits()
+	elif "--plates" in OS.get_cmdline_user_args():
+		await plates_and_washing()
+	elif "--patience" in OS.get_cmdline_user_args():
+		await patience_checks()
 	else:
 		await full_days()
 	finish()
@@ -73,16 +77,35 @@ func checkpoint_reached(name: String) -> bool:
 		"one_side": return shop.bread != null and not shop.flipping and shop.face == 1 and shop.heat[0] >= shop.READY and shop.heat[1] > 0.8 and shop.heat[1] < 2.6
 		"await_pay": return s._paying_guest() != null and s.paid_today == 0
 		"paid": return not bot.guests_in([Stage.LEAVING]).is_empty() and s.paid_today == 1
+		"sink_half": return shop.dishwash.has_plate and shop.dishwash.scrubs == 1 and shop.dishwash.remaining <= 0.0
 		"day2": return s.day == 2 and s.opened_today and s.spawned >= 1 and not s.closed
+		"patience_low":
+			if s.day != 2:
+				return false
+			for g in s.guests:
+				if g.stage == Stage.GREETING and g.patience_limit > 0.0 and g.patience >= g.patience_limit - 3.0:
+					return true
+			return false
 	return false
 
 func stop_at(name: String):
 	shop.start.pressed.emit()
 	await bot.frames(3)
-	if name == "day2":
+	if name in ["day2","patience_low"]:
 		await play_day_one()
 		shop._summary_continue()
-	var reached: bool = await bot.run_until(checkpoint_reached.bind(name),60000)
+	var reached := false
+	if name == "patience_low":
+		# Open day 2, let the first diner sit down, then leave them waiting until ~3 s remain.
+		var seated: bool = await bot.run_until(func(): return not bot.guests_in([Stage.GREETING]).is_empty(),30000)
+		if seated:
+			for i in range(4000):
+				if checkpoint_reached(name):
+					reached = true
+					break
+				await bot.frames(1)
+	else:
+		reached = await bot.run_until(checkpoint_reached.bind(name),60000)
 	check(reached,"reached checkpoint " + name)
 	if not reached:
 		return
@@ -128,15 +151,18 @@ func resume_from(name: String):
 	label_check("clock", near(shop.art.daylight.minutes,expected.clock,tolerance), "%s vs %s" % [shop.art.daylight.minutes,expected.clock])
 	check(s.wallet_sen == e_service.wallet and s.revenue_sen == e_service.revenue and s.spend_sen == e_service.spend,"cash box, takings and spend restored (RM %.2f)" % (s.wallet_sen/100.0))
 	check(s.bowl_stock == e_service.bowl and s.delivery.in_transit() == expected.service.delivery.pending + expected.service.delivery.load - expected.service.delivery.unloaded,"bowl stock and goods in transit restored")
+	check(s.plate_stock == int(e_service.get("plates", s.PLATE_COUNT)),"plate stack count restored (%d)" % s.plate_stock)
 	check(s.day == e_service.day and s.opened_today == e_service.opened and s.spawned == e_service.spawned,"day, sign history and arrivals restored")
 	check(shop.local_worker.hand == expected.workers[0].hand and shop.local_worker.stock == expected.workers[0].stock,"hand restored (%s)" % expected.workers[0].hand)
 	if not crash:
 		compare_dishes(expected.dishes,name)
 		check(near(shop.heat[0],expected.grill.heat[0]) and near(shop.heat[1],expected.grill.heat[1]) and shop.face == expected.grill.face and (shop.bread != null) == expected.grill.bread,"griddle sides and face restored")
+		if expected.has("sink"):
+			check(shop.dishwash.has_plate == expected.sink.has_plate and shop.dishwash.scrubs == int(expected.sink.scrubs),"sink plate and scrubs restored (%s, %d)" % [shop.dishwash.has_plate, shop.dishwash.scrubs])
 		check(s.delivery.state == e_service.delivery.state and near(s.delivery.t,e_service.delivery.t),"delivery truck phase restored")
 		for g in e_service.guests:
 			var live = s.guest_by_uid(g.uid)
-			check(live != null and live.stage == g.stage and near(live.position,g.pos) and live.table == g.table and live.number == g.number,"guest #%03d restored in stage %s" % [g.number,Stage.keys()[g.stage]])
+			check(live != null and live.stage == g.stage and near(live.position,g.pos) and live.table == g.table and live.number == g.number and near(live.patience,float(g.get("patience",0.0))) and near(live.patience_limit,float(g.get("patience_limit",0.0))),"guest #%03d restored in stage %s (patience %.1f/%.0f)" % [g.number,Stage.keys()[g.stage],live.patience if live else -1.0,live.patience_limit if live else 0.0])
 	await bot.frames(2)
 	# After a hard kill only money-bearing events are guaranteed to the frame;
 	# the rest is up to one autosave old, so skip the frame-exact follow-ups.
@@ -174,7 +200,31 @@ func resume_from(name: String):
 			check(reached and s.wallet_sen == before_wallet,"crate arrives without another charge")
 		"apron":
 			check(bot.dishes("crate")[0].get_meta("stock") == s.CRATE_PORTIONS,"crate on the apron still holds %d portions" % s.CRATE_PORTIONS)
-	if name == "day2":
+		"sink_half":
+			check(shop.dishwash.has_plate and shop.dishwash.scrubs == 1,"half-scrubbed plate still in sink")
+			await bot.stand(bot.SINK_STAND,shop.dishwash.aim_point())
+			await bot.press()
+			check(shop.dishwash.scrubs == 2,"same plate continues scrubbing from 1 to 2")
+		"patience_low":
+			var waiting = bot.guests_in([Stage.GREETING])
+			check(not waiting.is_empty() and waiting[0].mood.mood_state == "red","impatient diner restored in red mood")
+			var impatient = waiting[0] if not waiting.is_empty() else null
+			var impatient_uid: int = impatient.uid if impatient else 0
+			var impatient_table: int = impatient.table if impatient else 0
+			var box_before: int = s.wallet_sen
+			await bot.frames(300)
+			var after_impatient = s.guest_by_uid(impatient_uid)
+			var taken_by_next: bool = s.guests.any(func(other): return other.uid != impatient_uid and other.table == impatient_table)
+			check(s.walked_out >= 1 and (after_impatient == null or after_impatient.stage == Stage.LEAVING),"impatient diner runs out of patience after resume and walks out")
+			check(impatient_table > 0 and (s.table_free(impatient_table) or taken_by_next),"walked-out diner freed table %d" % impatient_table)
+			check(s.wallet_sen == box_before,"walk-out changed no money")
+	if name == "patience_low" and crash:
+		var waiting = bot.guests_in([Stage.GREETING])
+		check(not waiting.is_empty() and waiting[0].patience > s.PATIENCE_GREET - 6.0 and waiting[0].mood.mood_state == "red","hard-killed impatient diner restored close to walking out")
+		var box_before: int = s.wallet_sen
+		await bot.frames(360)
+		check(s.walked_out >= 1 and s.wallet_sen == box_before,"impatient diner still walks out after hard kill with no money change")
+	if name in ["day2","patience_low"]:
 		await finish_day_two()
 		return
 	await finish_day_one()
@@ -195,7 +245,7 @@ func finish_day_one():
 	check(s.paid_today == s.TUTORIAL_GUESTS and s.revenue_sen == s.TUTORIAL_GUESTS*s.PRICE_SEN,"three diners each paid exactly once (RM %.2f)" % (s.revenue_sen/100.0))
 	check(s.wallet_sen == s.START_WALLET_SEN - s.spend_sen + s.revenue_sen,"cash box = start − purchases + takings (RM %.2f)" % (s.wallet_sen/100.0))
 	check(s.guests.is_empty() and shop.art.daylight.clock_text() == "22:00","shop empty at 22:00")
-	check(shop.summary_panel.visible and shop.summary_title.text == "第 1 天收档" and shop.summary_text.text.contains("服务客人 3 位"),"closing count panel")
+	check(shop.summary_panel.visible and shop.summary_title.text == "第 1 天收档" and shop.summary_text.text.contains("服务客人 3 位") and shop.summary_text.text.contains("盘叠干净"),"closing count panel")
 	var ledger: Dictionary = s.summary
 	check(ledger.bowl + ledger.crate_portions + shop.portions == s.CRATE_PORTIONS*(s.spend_sen/s.CRATE_PRICE_SEN),"every bought portion is either used or still in stock")
 	if "--trace" in OS.get_cmdline_user_args():
@@ -223,7 +273,7 @@ func full_days():
 	# Two guests seated, the third waits at the door until a table is cleared.
 	var seen := {"waited":false}
 	await bot.run_until(func():
-		if not bot.guests_in([Stage.QUEUE]).is_empty() and s.free_table() == 0 and s.objective().contains("空盘"):
+		if not bot.guests_in([Stage.QUEUE]).is_empty() and s.free_table() == 0 and s.objective().contains("脏盘"):
 			seen.waited = true
 		return s.closed,90000)
 	check(seen.waited,"a diner arrived while every table had dirty plates; HUD asked to clear them")
@@ -287,3 +337,193 @@ func limits():
 	g.stage = Stage.PAYMENT
 	await bot.frames(2)
 	check(not s.bankrupt,"pending payment postpones bankruptcy")
+
+func plates_and_washing():
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	var s = shop.service
+	# Physics check: sink at back right does not block kitchen worktops, grill or staff aisle.
+	var grill_spot := Transform3D(Basis.IDENTITY,Vector3(0,0.9,-1.55))
+	check(not shop.player.test_move(grill_spot,Vector3(2.1,0,0)),"cook can reach prep worktop from grill")
+	check(not shop.player.test_move(grill_spot,Vector3(-2.1,0,0)),"cook can reach plate worktop from grill")
+	check(not shop.player.test_move(Transform3D(Basis.IDENTITY,Vector3(2.1,0.9,-1.55)),Vector3(1.8,0,-0.2)),"cook can reach sink from prep worktop")
+	check(not shop.player.test_move(Transform3D(Basis.IDENTITY,Vector3(-4.72,0.9,-1.45)),Vector3(0,0,5.95)),"staff aisle remains clear")
+	# Finite plate stack runs out.
+	check(s.plate_stock == s.PLATE_COUNT and shop.dishwash.stack_plates.filter(func(p): return p.visible).size() == s.PLATE_COUNT,"plate stack starts with %d visible plates" % s.PLATE_COUNT)
+	var drop_spots := [
+		Vector3(-2.55,1.0,-0.32), Vector3(-1.90,1.0,-0.32), Vector3(-1.30,1.0,-0.32),
+		Vector3(-1.30,1.0,0.28), Vector3(1.40,1.0,-0.30), Vector3(2.00,1.0,-0.30),
+	]
+	for i in range(s.PLATE_COUNT):
+		await bot.stand(Vector3(-1.5,0.87,-1.55),bot.STACK)
+		await bot.press()
+		check(shop.hand == "plate","took plate #%d off stack" % (i + 1))
+		var spot: Vector3 = drop_spots[i]
+		await bot.stand(Vector3(spot.x,0.87,-1.55),spot)
+		await bot.press()
+	check(s.plate_stock == 0 and shop.dishwash.stack_plates.filter(func(p): return p.visible).size() == 0,"stack reaches zero and hides all plates")
+	await bot.stand(Vector3(-1.5,0.87,-1.55),bot.STACK)
+	await bot.press()
+	check(shop.hand == "" and shop.notice.contains("空") and shop.notice.contains("水槽"),"empty stack refuses pickup and points to sink")
+	# Dirty plate rules: refused by stack and for plating, allowed on worktop.
+	var dirty_a: StaticBody3D = shop.spawn_dish(Vector3(-2.15,0.845,2.4),"dirty",shop.next_dish_id)
+	shop.next_dish_id += 1
+	var dirty_b: StaticBody3D = shop.spawn_dish(Vector3(2.15,0.845,2.4),"dirty",shop.next_dish_id)
+	shop.next_dish_id += 1
+	var cooked: StaticBody3D = shop.spawn_dish(Vector3(2.65,1.045,-0.30),"cooked",shop.next_dish_id)
+	shop.next_dish_id += 1
+	await bot.stand(Vector3(-2.15,0.87,1.15),dirty_a.global_position)
+	await bot.press()
+	check(shop.hand == "dirty","picked up dirty plate from table")
+	await bot.stand(Vector3(-1.5,0.87,-1.55),bot.STACK)
+	await bot.press()
+	check(shop.hand == "dirty" and shop.notice.contains("脏盘"),"dirty plate refused by plate stack")
+	await bot.stand(Vector3(2.65,0.87,-1.55),cooked.global_position)
+	await bot.press()
+	check(shop.hand == "dirty" and shop.notice.contains("脏盘"),"dirty plate refused for plating cooked roti on counter")
+	# Also verify dirty plate cannot plate roti directly off the griddle.
+	shop.bread = shop.art.roti(shop.stations.grill)
+	shop.bread.position = shop.GRILL_SURFACE
+	shop.heat = [shop.READY, shop.READY]
+	await bot.stand(Vector3(0,0.87,-1.5),Vector3(0,1,-0.1))
+	await bot.press()
+	check(shop.hand == "dirty" and shop.bread != null and shop.notice.contains("脏盘"),"dirty plate refused for plating off griddle")
+	shop._clear_grill()
+	# Set dirty plate down on worktop and pick it back up.
+	var worktop_spot := Vector3(-1.90,1.0,0.28)
+	await bot.stand(Vector3(-1.90,0.87,-1.55),worktop_spot)
+	await bot.press()
+	check(shop.hand == "" and bot.dishes("dirty").size() == 2,"dirty plate can be set down on worktop")
+	var resting_dirty = bot.dishes("dirty").filter(func(d): return d.global_position.z < 1.0)[0]
+	# Also verify holding cooked roti refuses to plate onto a dirty plate on counter.
+	await bot.stand(Vector3(2.65,0.87,-1.55),cooked.global_position)
+	await bot.press()
+	check(shop.hand == "cooked","picked up cooked roti")
+	await bot.stand(Vector3(resting_dirty.global_position.x,0.87,-1.55),resting_dirty.global_position)
+	await bot.press()
+	check(shop.hand == "cooked" and shop.notice.contains("脏盘"),"cooked roti refused by dirty plate on counter")
+	await bot.stand(Vector3(2.65,0.87,-1.55),Vector3(2.65,1.0,-0.30))
+	await bot.press()
+	cooked = bot.dishes("cooked")[0]
+	await bot.stand(Vector3(resting_dirty.global_position.x,0.87,-1.55),resting_dirty.global_position)
+	await bot.press()
+	check(shop.hand == "dirty","dirty plate picked back up from worktop")
+	# Key-mode washing at the sink.
+	shop.gestures = false
+	await bot.stand(bot.SINK_STAND,shop.dishwash.aim_point())
+	check(shop._tag() == "sink","sink is reachable from right kitchen back wall")
+	await bot.press()
+	check(shop.hand == "" and shop.dishwash.has_plate and shop.dishwash.scrubs == 0,"dirty plate placed in sink")
+	await bot.frames(2)
+	check(shop.tips.has_section_key("shown","wash_key"),"key-mode wash tutorial recorded once")
+	await bot.swipe([Vector2(60,0),Vector2(-60,0),Vector2(60,0),Vector2(-60,0)])
+	check(shop.dishwash.scrubs == 0,"key mode ignores mouse scrub gesture")
+	for step_i in range(shop.Dishwash.SCRUBS):
+		await bot.press()
+		check(shop.dishwash.scrubs == step_i + 1,"key-mode scrub %d / %d" % [step_i + 1, shop.Dishwash.SCRUBS])
+		await bot.frames(28)
+	check(shop.dishwash.is_clean(),"plate clean after 3 key scrubs")
+	await bot.press()
+	check(shop.hand == "plate" and not shop.dishwash.has_plate,"E takes out clean plate from sink")
+	await bot.stand(Vector3(-1.5,0.87,-1.55),bot.STACK)
+	await bot.press()
+	check(shop.hand == "" and s.plate_stock == 1 and shop.dishwash.stack_plates[0].visible,"clean plate returned to stack")
+	# Gesture-mode washing at the sink.
+	await bot.stand(Vector3(2.15,0.87,1.15),dirty_b.global_position)
+	await bot.press()
+	shop.gestures = true
+	await bot.stand(bot.SINK_STAND,shop.dishwash.aim_point())
+	await bot.press()
+	check(shop.hand == "" and shop.dishwash.has_plate and shop.dishwash.scrubs == 0,"second dirty plate placed in sink")
+	await bot.frames(2)
+	check(shop.tips.has_section_key("shown","wash_mouse"),"gesture-mode wash tutorial recorded once")
+	await bot.press()
+	check(shop.dishwash.scrubs == 0,"gesture mode rejects E for scrubbing")
+	await bot.swipe([Vector2(60,0),Vector2(-60,0)])
+	check(shop.dishwash.scrubs == 0,"incomplete horizontal scrub rejected")
+	await bot.swipe([Vector2(60,0),Vector2(-60,0),Vector2(60,0),Vector2(-60,0)])
+	check(shop.dishwash.is_clean(),"3 horizontal direction changes (>40px) wash plate clean")
+	await bot.press()
+	check(shop.hand == "plate" and not shop.dishwash.has_plate,"E takes out clean plate in gesture mode")
+	# Verify clean plate from sink can directly plate cooked roti.
+	await bot.stand(Vector3(2.65,0.87,-1.55),cooked.global_position)
+	await bot.press()
+	check(shop.hand == "meal","clean plate from sink can plate cooked roti directly")
+
+func patience_checks():
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	var s = shop.service
+	# Day 1: patience is OFF. Leave first seated guest waiting past PATIENCE_GREET (45 s).
+	var seated: bool = await bot.run_until(func(): return not bot.guests_in([Stage.GREETING]).is_empty(),30000)
+	check(seated,"day 1 first guest seated")
+	var g1 = bot.guests_in([Stage.GREETING])[0]
+	await bot.frames(3000)
+	check(g1.stage == Stage.GREETING and g1.patience == 0.0 and g1.patience_limit == 0.0 and not g1.mood.visible and s.walked_out == 0,"day 1 patience is off: diner waits 50 s without leaving or showing mood")
+	await play_day_one()
+	shop._summary_continue()
+	await bot.frames(2)
+	check(s.day == 2 and s.patience_enabled(),"day 2 enables customer patience")
+	# Day 2: open shop, let first diner arrive and order, clip ticket, then let them time out.
+	var d2_seated: bool = await bot.run_until(func(): return not bot.guests_in([Stage.GREETING]).is_empty(),30000)
+	check(d2_seated,"day 2 guest seated")
+	var g = bot.guests_in([Stage.GREETING])[0]
+	var watched_uid: int = g.uid
+	var watched_table: int = g.table
+	check(g.patience_limit == s.PATIENCE_GREET and g.mood.visible and g.mood.mood_state == "green","day 2 seated diner starts with green mood and %ds greet limit" % int(s.PATIENCE_GREET))
+	# Take order and clip ticket; check patience switches to food limit (100 s) and carries across CARRY_NOTE -> COOKING.
+	await bot.run_until(func():
+		var live = s.guest_by_uid(watched_uid)
+		return live != null and live.stage == Stage.COOKING,2000)
+	var live_g = s.guest_by_uid(watched_uid)
+	var watched_num: int = live_g.number if live_g else 0
+	check(live_g != null and live_g.patience_limit == s.PATIENCE_FOOD and s.ticket.get_node("Paper").visible,"clipped order switches to %ds food patience and shows ticket" % int(s.PATIENCE_FOOD))
+	# Flip TUTUP while waiting so no second diner steals the table or overwrites the walk-out notice.
+	await bot.stand(bot.SIGN_STAND,s.sign_board.global_position)
+	if s.open:
+		await bot.press()
+	# Wait without serving watched_uid so we observe green -> yellow -> red -> walk-out.
+	var box_before: int = s.wallet_sen
+	var rev_before: int = s.revenue_sen
+	var seen_yellow := false
+	var seen_red := false
+	for i in range(6600):
+		var cur = s.guest_by_uid(watched_uid)
+		if cur == null or cur.stage == Stage.LEAVING:
+			break
+		if cur.mood.mood_state == "yellow":
+			seen_yellow = true
+		elif cur.mood.mood_state == "red":
+			seen_red = true
+		await bot.frames(1)
+	check(seen_yellow and seen_red,"mood indicator transitions green -> yellow -> red")
+	var after_g = s.guest_by_uid(watched_uid)
+	check(s.walked_out >= 1 and (after_g == null or after_g.stage == Stage.LEAVING),"guest walks out when food patience expires")
+	check(s.table_free(watched_table),"walked-out guest frees table %d" % watched_table)
+	check(not s.ticket.get_node("Ink").text.contains("#%03d" % watched_num),"walked-out guest ticket removed from clip")
+	check(s.wallet_sen == box_before and s.revenue_sen == rev_before,"walk-out changes no money")
+	check(shop.notice.contains("等太久"),"walk-out announces short notice to everyone")
+	# Serving a roti to the vacated table must be refused with a clear message.
+	shop._set_hand("meal")
+	var x: float = bot.TABLE_X[watched_table]
+	await bot.stand(Vector3(x,0.87,1.15),Vector3(x-0.3,0.8,2.35))
+	await bot.press()
+	check(shop.hand == "meal" and shop.notice.contains("没有等餐"),"roti served to vacated table is refused with clear message")
+	shop._set_hand("")
+	# Reopen BUKA before the leaving guest clears the street so a paying guest can arrive.
+	await bot.stand(bot.SIGN_STAND,s.sign_board.global_position)
+	if not s.open:
+		await bot.press()
+	# Guests who have been served and reach BAYAR never leave without paying (no dine-and-dash).
+	var paid_ready: bool = await bot.run_until(func(): return s._paying_guest() != null,60000)
+	check(paid_ready,"another day 2 guest served and waiting at BAYAR")
+	var payer = s._paying_guest()
+	await bot.frames(3900)
+	check(s._paying_guest() == payer and not payer.mood.visible,"guest waiting at BAYAR for 65 s never leaves without paying")
+	# Flip TUTUP, collect payment, close day 2 and verify 流失 count in closing summary.
+	await bot.stand(bot.SIGN_STAND,s.sign_board.global_position)
+	if s.open:
+		await bot.press()
+	var closed_ok: bool = await bot.run_until(func(): return s.closed,40000)
+	check(closed_ok,"day 2 closes cleanly after TUTUP")
+	check(s.summary.get("walked_out",0) >= 1 and shop.summary_text.text.contains("流失 %d 位" % s.summary.walked_out),"closing summary reports 流失 count (%d)" % s.summary.get("walked_out",0))

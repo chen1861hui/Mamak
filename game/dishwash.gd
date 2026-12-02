@@ -1,0 +1,215 @@
+extends Node3D
+
+# Kitchen dishwashing sink, visibly smeared dirty plates, and dynamic plate
+# stack visuals. Built using stall_art helpers so visual files stay untouched.
+const SCRUBS := 3
+const SCRUB_TIME := 0.42
+const SINK_POS := Vector3(3.9, 0.0, -2.75)
+const BASIN_CENTER := Vector3(-0.03, 0.32, 0.03)
+const SPONGE_REST := Vector3(0.35, 0.468, 0.04)
+
+var art
+var sink_body: StaticBody3D
+var stack_plates: Array[Node3D] = []
+var has_plate := false
+var scrubs := 0
+var remaining := 0.0
+var basin_plate: Node3D
+var basin_smears: Array[Node3D] = []
+var basin_suds: Node3D
+var basin_water: MeshInstance3D
+var sponge: Node3D
+
+func build(shop_art, plate_station: Node3D, max_plates: int) -> void:
+	art = shop_art
+	_build_sink()
+	_bind_stack(plate_station, max_plates)
+	_pose()
+
+func _build_sink() -> void:
+	var steel: Material = art.material("a6b0ad", 0.52, 0.32)
+	var tube: Material = art.material("7d8b86", 0.50, 0.40)
+	var basin_dark: Material = art.material("6d7876", 0.48, 0.38)
+	var chrome: Material = art.material("cfd8d6", 0.78, 0.18)
+	var water_mat := StandardMaterial3D.new()
+	water_mat.albedo_color = Color(0.76, 0.88, 0.90, 0.58)
+	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water_mat.roughness = 0.18
+
+	sink_body = art.surface(self, SINK_POS + Vector3(0, 0.45, 0), Vector3(0.92, 0.90, 0.58), "sink")
+	# Frame legs and under-shelf.
+	for lx in [-0.41, 0.41]:
+		for lz in [-0.24, 0.24]:
+			art.box(sink_body, Vector3(lx, -0.01, lz), Vector3(0.045, 0.88, 0.045), tube)
+	art.box(sink_body, Vector3(0, -0.25, 0), Vector3(0.84, 0.025, 0.50), steel)
+	# Sink rim around a recessed stainless basin + right-hand drainboard.
+	art.box(sink_body, Vector3(0, 0.33, 0.25), Vector3(0.92, 0.24, 0.08), steel)
+	art.box(sink_body, Vector3(0, 0.33, -0.23), Vector3(0.92, 0.24, 0.12), steel)
+	art.box(sink_body, Vector3(-0.38, 0.33, 0.02), Vector3(0.16, 0.24, 0.38), steel)
+	art.box(sink_body, Vector3(0.35, 0.33, 0.02), Vector3(0.22, 0.24, 0.38), steel)
+	art.box(sink_body, Vector3(0, 0.505, -0.275), Vector3(0.92, 0.11, 0.03), steel)
+	# Recessed basin floor, inner walls, drain strainer and soapy water.
+	art.box(sink_body, Vector3(-0.03, 0.215, 0.02), Vector3(0.56, 0.02, 0.40), basin_dark)
+	art.disc(sink_body, Vector3(-0.03, 0.228, 0.02), 0.042, 0.006, chrome)
+	art.disc(sink_body, Vector3(-0.03, 0.232, 0.02), 0.028, 0.004, art.material("2a3130"))
+	basin_water = art.box(sink_body, Vector3(-0.03, 0.305, 0.02), Vector3(0.52, 0.008, 0.36), water_mat)
+	# Gooseneck faucet and handles.
+	art.disc(sink_body, Vector3(-0.03, 0.46, -0.22), 0.032, 0.02, chrome)
+	art.disc(sink_body, Vector3(-0.03, 0.57, -0.22), 0.014, 0.22, chrome)
+	var neck: MeshInstance3D = art.disc(sink_body, Vector3(-0.03, 0.675, -0.145), 0.013, 0.16, chrome)
+	neck.rotation.x = PI / 2
+	art.disc(sink_body, Vector3(-0.03, 0.645, -0.07), 0.013, 0.06, chrome)
+	for side in [-1, 1]:
+		art.disc(sink_body, Vector3(-0.03 + side * 0.10, 0.47, -0.22), 0.016, 0.035, chrome)
+		art.box(sink_body, Vector3(-0.03 + side * 0.10, 0.495, -0.22), Vector3(0.06, 0.014, 0.018), chrome)
+	# Sponge on the drainboard.
+	sponge = Node3D.new()
+	sink_body.add_child(sponge)
+	sponge.position = SPONGE_REST
+	art.box(sponge, Vector3.ZERO, Vector3(0.11, 0.028, 0.075), art.material("e0be42", 0.0, 0.85))
+	art.box(sponge, Vector3(0, 0.017, 0), Vector3(0.112, 0.008, 0.077), art.material("2f6e3f", 0.0, 0.92))
+	# Plate resting inside the basin while being washed.
+	basin_plate = Node3D.new()
+	sink_body.add_child(basin_plate)
+	basin_plate.position = BASIN_CENTER
+	basin_plate.scale = Vector3(0.76, 1.0, 0.76)
+	art.plate(basin_plate)
+	basin_smears = _add_smears(basin_plate)
+	basin_suds = Node3D.new()
+	basin_plate.add_child(basin_suds)
+	var foam: Material = art.material("f6fbfa", 0.0, 0.35)
+	for bubble in [
+		[Vector3(-0.06, 0.020, -0.03), 0.048],
+		[Vector3(0.05, 0.021, 0.02), 0.055],
+		[Vector3(0.00, 0.022, -0.07), 0.036],
+		[Vector3(-0.09, 0.019, 0.06), 0.040],
+		[Vector3(0.08, 0.019, -0.05), 0.038],
+	]:
+		art.disc(basin_suds, bubble[0], bubble[1], 0.008, foam)
+
+func _bind_stack(plate_station: Node3D, max_plates: int) -> void:
+	stack_plates.clear()
+	for child in plate_station.get_children():
+		if child is Node3D and not (child is StaticBody3D):
+			if Vector2(child.position.x - 0.45, child.position.z + 0.24).length() < 0.05 and child.position.y >= 0.49:
+				stack_plates.append(child)
+	stack_plates.sort_custom(func(a, b): return a.position.y < b.position.y)
+	while stack_plates.size() < max_plates:
+		var idx := stack_plates.size()
+		var p: Node3D = art.plate(plate_station)
+		p.position = Vector3(0.45, 0.50 + 0.013 * idx, -0.24)
+		stack_plates.append(p)
+
+func show_stack(count: int) -> void:
+	for i in range(stack_plates.size()):
+		stack_plates[i].visible = i < count
+
+func dirty_plate(parent: Node3D) -> Node3D:
+	var holder := Node3D.new()
+	holder.name = "DirtyPlate"
+	parent.add_child(holder)
+	art.plate(holder)
+	_add_smears(holder)
+	return holder
+
+func _add_smears(parent: Node3D) -> Array[Node3D]:
+	var smears: Array[Node3D] = []
+	var curry: Material = art.material("8d511c", 0.05, 0.28)
+	var gravy: Material = art.material("6c3b15", 0.05, 0.34)
+	var oil: Material = art.material("b37e32", 0.08, 0.22)
+	var spots := [
+		[Vector3(-0.04, 0.0135, 0.02), 0.072, Vector3(1.35, 1.0, 0.85), curry],
+		[Vector3(0.06, 0.0138, -0.04), 0.058, Vector3(0.95, 1.0, 1.30), gravy],
+		[Vector3(0.01, 0.0133, 0.07), 0.050, Vector3(1.25, 1.0, 0.78), oil],
+		[Vector3(-0.09, 0.0140, -0.05), 0.036, Vector3(1.10, 1.0, 1.10), gravy],
+		[Vector3(0.08, 0.0142, 0.06), 0.028, Vector3(1.40, 1.0, 0.75), curry],
+	]
+	for spec in spots:
+		var patch: MeshInstance3D = art.disc(parent, spec[0], spec[1], 0.003, spec[3])
+		patch.scale = spec[2]
+		smears.append(patch)
+	return smears
+
+func aim_point() -> Vector3:
+	return SINK_POS + Vector3(0, 0.85, 0)
+
+func needs_scrub() -> bool:
+	return has_plate and scrubs < SCRUBS
+
+func is_clean() -> bool:
+	return has_plate and scrubs >= SCRUBS and remaining <= 0.0
+
+func put_plate() -> void:
+	has_plate = true
+	scrubs = 0
+	remaining = 0.0
+	_pose()
+
+func scrub() -> void:
+	if has_plate and scrubs < SCRUBS and remaining <= 0.0:
+		scrubs += 1
+		remaining = SCRUB_TIME
+		_pose()
+
+func scrub_complete() -> void:
+	if has_plate and scrubs < SCRUBS:
+		scrubs = SCRUBS
+		remaining = 0.0
+		_pose()
+
+func take_plate() -> void:
+	has_plate = false
+	scrubs = 0
+	remaining = 0.0
+	_pose()
+
+func advance(dt: float) -> void:
+	if remaining > 0.0:
+		remaining = maxf(0.0, remaining - dt)
+		_pose()
+
+func preview_scrub(offset: float) -> void:
+	if not has_plate:
+		return
+	var shift := clampf(offset, -1.0, 1.0) * 0.065
+	basin_plate.position = BASIN_CENTER + Vector3(shift * 0.35, 0.012, 0.0)
+	sponge.position = BASIN_CENTER + Vector3(shift, 0.036, 0.0)
+	basin_suds.visible = true
+
+func _pose() -> void:
+	if not is_instance_valid(basin_plate):
+		return
+	basin_plate.visible = has_plate
+	basin_water.visible = has_plate
+	if not has_plate:
+		sponge.position = SPONGE_REST
+		basin_suds.visible = false
+		return
+	var shown_smears := 0
+	if scrubs == 0:
+		shown_smears = basin_smears.size()
+	elif scrubs == 1:
+		shown_smears = 3
+	elif scrubs == 2:
+		shown_smears = 1
+	for i in range(basin_smears.size()):
+		basin_smears[i].visible = i < shown_smears
+	if remaining > 0.0:
+		var t := 1.0 - remaining / SCRUB_TIME
+		var wobble := sin(TAU * t * 1.5)
+		basin_plate.position = BASIN_CENTER + Vector3(wobble * 0.025, 0.015, 0.0)
+		sponge.position = BASIN_CENTER + Vector3(wobble * 0.075, 0.038, 0.0)
+		basin_suds.visible = true
+	else:
+		basin_plate.position = BASIN_CENTER
+		sponge.position = SPONGE_REST
+		basin_suds.visible = scrubs > 0 and scrubs < SCRUBS
+
+func capture() -> Dictionary:
+	return {"has_plate": has_plate, "scrubs": scrubs, "remaining": remaining}
+
+func apply(state: Dictionary) -> void:
+	has_plate = state.get("has_plate", false)
+	scrubs = int(state.get("scrubs", 0))
+	remaining = float(state.get("remaining", 0.0))
+	_pose()
