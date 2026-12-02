@@ -7,12 +7,16 @@ extends SceneTree
 const TARGET_SIZE := Vector2i(1664, 936)
 const StreetScene = preload("res://street/street_scene.gd")
 const Daylight = preload("res://stall_daylight.gd")
+const DUSK_HDRI := "res://street/polyhaven/hdri/qwantani_dusk_2_puresky_1k.hdr"
+const NIGHT_HDRI := "res://street/polyhaven/hdri/qwantani_night_puresky_1k.hdr"
 
 var street: Node3D
 var daylight: Node3D
 var cam: Camera3D
 var out_dir: String
 var failed := false
+var dusk_sky_mat := PanoramaSkyMaterial.new()
+var night_sky_mat := PanoramaSkyMaterial.new()
 
 
 func _initialize() -> void:
@@ -25,42 +29,46 @@ func _set_shot_lighting(minutes: float, is_night: bool) -> void:
 
 	var env: Environment = daylight.environment
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.08 if not is_night else 1.02
+	env.tonemap_exposure = 0.94 if not is_night else 1.05
 	env.glow_enabled = true
-	env.glow_intensity = 0.35 if not is_night else 0.55
+	env.glow_intensity = 0.28 if not is_night else 0.52
 	env.glow_strength = 0.85
-	env.glow_bloom = 0.14 if not is_night else 0.22
-	env.glow_hdr_threshold = 1.15
+	env.glow_bloom = 0.10 if not is_night else 0.20
+	env.glow_hdr_threshold = 1.20
 	env.fog_enabled = true
-	env.fog_density = 0.0028 if not is_night else 0.0042
+	env.fog_density = 0.0020 if not is_night else 0.0038
 
 	if not is_night:
-		# Crisp Malaysian early-dusk blue-hour (~19:00), matching concept image A
-		daylight.sky_material.sky_top_color = Color("4c7bb8")
-		daylight.sky_material.sky_horizon_color = Color("bad0e6")
-		daylight.sky_material.ground_horizon_color = Color("7b8999")
-		daylight.sky_material.ground_bottom_color = Color("2a323c")
+		# Poly Haven CC0 Qwantani Dusk 2 (Pure Sky) HDRI calibrated for rich Malaysian blue-hour dusk (~19:00)
+		if dusk_sky_mat.panorama == null and ResourceLoader.exists(DUSK_HDRI):
+			dusk_sky_mat.panorama = load(DUSK_HDRI)
+		if dusk_sky_mat.panorama != null:
+			env.sky.sky_material = dusk_sky_mat
+			env.background_energy_multiplier = 0.26
+			env.sky_rotation = Vector3(0.0, 2.15, 0.0)
 		daylight.sun.rotation_degrees = Vector3(-28.0, 22.0, 0.0)
-		daylight.sun.light_energy = 0.34
-		daylight.sun.light_color = Color("ffe0bc")
+		daylight.sun.light_energy = 0.30
+		daylight.sun.light_color = Color("ffdcb4")
 		daylight.sun.directional_shadow_max_distance = 55.0
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_sky_contribution = 0.88
-		env.ambient_light_color = Color("8fa5c2")
-		env.ambient_light_energy = 0.70
-		env.fog_light_color = Color("a2b8d0")
+		env.ambient_light_sky_contribution = 0.85
+		env.ambient_light_color = Color("7b93b8")
+		env.ambient_light_energy = 0.22
+		env.fog_light_color = Color("8aa4c2")
 	else:
-		# Deep warm-lit Malaysian night (~21:30)
-		daylight.sky_material.sky_top_color = Color("081022")
-		daylight.sky_material.sky_horizon_color = Color("19253b")
-		daylight.sky_material.ground_horizon_color = Color("101622")
-		daylight.sky_material.ground_bottom_color = Color("080a0f")
+		# Poly Haven CC0 Qwantani Night (Pure Sky) HDRI for deep tropical night sky & subtle IBL
+		if night_sky_mat.panorama == null and ResourceLoader.exists(NIGHT_HDRI):
+			night_sky_mat.panorama = load(NIGHT_HDRI)
+		if night_sky_mat.panorama != null:
+			env.sky.sky_material = night_sky_mat
+			env.background_energy_multiplier = 0.65
+			env.sky_rotation = Vector3(0.0, 1.4, 0.0)
 		daylight.sun.light_energy = 0.05
 		daylight.sun.light_color = Color("7c98c8")
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color("2b3852")
-		env.ambient_light_energy = 0.32
-		env.fog_light_color = Color("162034")
+		env.ambient_light_color = Color("28344e")
+		env.ambient_light_energy = 0.30
+		env.fog_light_color = Color("141e32")
 
 
 func _aim(pos: Vector3, target: Vector3, fov := 44.0) -> void:

@@ -1,27 +1,27 @@
 # Streetscape Exterior Assets & Credits
 
-All 3D geometry, shaders/materials, signage artwork, and PBR textures under `game/street/` are original assets created for this project (CC0-compatible / no third-party copyrighted assets, no real brands or logos).
+All external assets used in `game/street/` are **CC0 1.0 Universal (Public Domain)** from Poly Haven, combined with original Blender `.glb` models and original procedural textures/signage created for this project. No real brands or logos are used.
 
-## Original Project Assets
+## External CC0 Assets (Poly Haven)
+
+| Name | Type | Author(s) | Site & URL | Licence |
+| --- | --- | --- | --- | --- |
+| Qwantani Dusk 2 (Pure Sky) (`qwantani_dusk_2_puresky_1k.hdr`) | HDRI Sky | Greg Zaal, Jarod Guest | Poly Haven — https://polyhaven.com/a/qwantani_dusk_2_puresky | CC0 1.0 |
+| Qwantani Night (Pure Sky) (`qwantani_night_puresky_1k.hdr`) | HDRI Sky | Greg Zaal, Jarod Guest | Poly Haven — https://polyhaven.com/a/qwantani_night_puresky | CC0 1.0 |
+| Asphalt 02 (`asphalt_02_*`) | 1K PBR Texture (diff, nor_gl, rough) | Rob Tuytel | Poly Haven — https://polyhaven.com/a/asphalt_02 | CC0 1.0 |
+| Painted Plaster Wall (`painted_plaster_wall_*`) | 1K PBR Texture (diff, nor_gl, rough) | Amal Kumar | Poly Haven — https://polyhaven.com/a/painted_plaster_wall | CC0 1.0 |
+| Concrete Wall 006 (`concrete_wall_006_*`) | 1K PBR Texture (diff, nor_gl, rough) | Dario Barresi, Charlotte Baglioni | Poly Haven — https://polyhaven.com/a/concrete_wall_006 | CC0 1.0 |
+| Bark Brown 02 (`bark_brown_02_*`) | 1K PBR Texture (diff, nor_gl, rough) | Rob Tuytel | Poly Haven — https://polyhaven.com/a/bark_brown_02 | CC0 1.0 |
+| Plastic Crate 01 (`plastic_crate_01_1k.gltf`) | 1K 3D Model (glTF + textures) | PierreB3D | Poly Haven — https://polyhaven.com/a/plastic_crate_01 | CC0 1.0 |
+
+## Original Project Models & Procedural Assets
 
 | Asset / Folder | Type | Source | Licence |
 | --- | --- | --- | --- |
-| `game/street/street_scene.gd` | Parametric streetscape root & layout config | Original GDScript | Project / CC0 |
-| `game/street/street_materials.gd` | PBR material cache, emissive lightbox & mesh helpers | Original GDScript | Project / CC0 |
-| `game/street/street_architecture.gd` | Corner mamak shophouse, neighbour units, opposite rows & skyline | Original GDScript | Project / CC0 |
-| `game/street/street_props.gd` | Roads, curved kerb, drains, streetlights, trees, vehicles & pedestrians | Original GDScript | Project / CC0 |
-| `game/street/textures/asphalt_*.png` | Procedural seamless asphalt albedo, normal & roughness maps | Generated (Python / NumPy / Pillow) | CC0 |
-| `game/street/textures/paving_grey_*.png` | Procedural five-foot-way concrete slab albedo, normal & roughness maps | Generated (Python / NumPy / Pillow) | CC0 |
-| `game/street/textures/interior_tile_*.png` | Procedural interior ceramic tile albedo & normal maps | Generated (Python / NumPy / Pillow) | CC0 |
-| `game/street/textures/plaster_*.png` | Procedural cream/green tropical stucco albedo, normal & roughness maps | Generated (Python / NumPy / Pillow) | CC0 |
-| `game/street/textures/concrete_aged_*.png` | Procedural weathered Malaysian shophouse concrete albedo & normal maps | Generated (Python / NumPy / Pillow) | CC0 |
-| `game/street/textures/awning_stripes_*.png` | Procedural green/yellow striped awning canvas albedo & normal maps | Generated (Python / NumPy / Pillow) | CC0 |
-| `game/street/textures/tactile_yellow_*.png` | Procedural tactile warning tile albedo & normal maps | Generated (Python / NumPy / Pillow) | CC0 |
-| `game/street/textures/window_louvre_*.png` | Procedural glass-louvre window & security grille albedo & normal maps | Generated (Python / NumPy / Pillow) | CC0 |
-| `game/street/textures/foliage_leaf_albedo.png` | Procedural tropical pinnate leaf cluster alpha-cutout texture | Generated (Python / Pillow) | CC0 |
-| `game/street/textures/shelf_*_albedo.png` | Generic stocked shelf textures (grocery, pharmacy, bakery) | Generated (Python / Pillow) | CC0 |
-| `game/street/textures/sign_*.png` | Generic Malaysian shop fascia signboards (`KEDAI MAMAK`, `BUKA 24 JAM`, `ROTI CANAI \| TEH TARIK`, `FARMASI`, `KEDAI RUNCIT`, `DOBI`, `BAKERI`, `KEDAI TELEFON`, `KEDAI BUKU`) | Generated (Python / Pillow, Arial Bold / Arial Narrow Bold) | CC0 |
-
-## External Third-Party Assets
-
-None used.
+| `game/street/street_scene.gd`, `street_materials.gd`, `street_architecture.gd`, `street_props.gd` | Parametric streetscape module & scene builders | Original GDScript | Project / CC0 |
+| `game/street/models/car_sedan.glb` | Sculpted generic compact sedan (unbranded) | Modeled in Blender 5.2 (`bpy`) | Project / CC0 |
+| `game/street/models/motorbike.glb` | Sculpted generic underbone motorbike/scooter | Modeled in Blender 5.2 (`bpy`) | Project / CC0 |
+| `game/street/models/pedestrian_walk.glb`, `pedestrian_backpack.glb`, `pedestrian_hijab.glb` | Stylized street pedestrians | Modeled in Blender 5.2 (`bpy`) | Project / CC0 |
+| `game/street/models/ac_condenser.glb` | Wall-mounted split-AC outdoor condenser unit | Modeled in Blender 5.2 (`bpy`) | Project / CC0 |
+| `game/street/models/tropical_tree_a.glb`, `tropical_tree_b.glb` | Organic branching tropical rain trees | Modeled in Blender 5.2 (`bpy`) | Project / CC0 |
+| `game/street/textures/*.png` | Generic Malaysian shop signage (`KEDAI MAMAK`, `BUKA 24 JAM`, `ROTI CANAI \| TEH TARIK`, `FARMASI`, `KEDAI RUNCIT`, `DOBI`, `BAKERI`, `KEDAI TELEFON`, `KEDAI BUKU`), paving, tiles, awning stripes, tactile strip, louvre windows, foliage & shelf textures | Generated procedurally (Python / NumPy / Pillow) | Project / CC0 |

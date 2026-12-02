@@ -1,10 +1,12 @@
 extends RefCounted
 
 const TEX_DIR := "res://street/textures/"
+const PH_TEX_DIR := "res://street/polyhaven/textures/"
 
 var _mat_cache := {}
 var _tex_cache := {}
 var _box_cache := {}
+var _scene_cache := {}
 
 var sign_materials: Array[StandardMaterial3D] = []
 var window_glow_materials: Array[StandardMaterial3D] = []
@@ -18,12 +20,13 @@ var street_lights: Array[Light3D] = []
 var shop_lights: Array[Light3D] = []
 
 
-func load_tex(filename: String) -> Texture2D:
+func load_tex(filename: String, base_dir := TEX_DIR) -> Texture2D:
 	if filename.is_empty():
 		return null
-	if _tex_cache.has(filename):
-		return _tex_cache[filename]
-	var path := TEX_DIR + filename
+	var cache_key := base_dir + filename
+	if _tex_cache.has(cache_key):
+		return _tex_cache[cache_key]
+	var path := base_dir + filename
 	var tex: Texture2D = null
 	if ResourceLoader.exists(path):
 		tex = load(path)
@@ -34,8 +37,85 @@ func load_tex(filename: String) -> Texture2D:
 			if img != null and not img.is_empty():
 				img.generate_mipmaps()
 				tex = ImageTexture.create_from_image(img)
-	_tex_cache[filename] = tex
+	_tex_cache[cache_key] = tex
 	return tex
+
+
+func ph_pbr_mat(
+	key: String,
+	asset_id: String,
+	tint := Color.WHITE,
+	metal := 0.0,
+	rough_scale := 1.0,
+	uv_scale := Vector3.ONE,
+	triplanar := true,
+	normal_scale := 1.0
+) -> StandardMaterial3D:
+	if _mat_cache.has(key):
+		return _mat_cache[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = tint
+	m.metallic = metal
+	m.roughness = rough_scale
+	var atex := load_tex(asset_id + "_diff.jpg", PH_TEX_DIR)
+	if atex:
+		m.albedo_texture = atex
+	var ntex := load_tex(asset_id + "_nor_gl.jpg", PH_TEX_DIR)
+	if ntex:
+		m.normal_enabled = true
+		m.normal_texture = ntex
+		m.normal_scale = normal_scale
+	var rtex := load_tex(asset_id + "_rough.jpg", PH_TEX_DIR)
+	if rtex:
+		m.roughness_texture = rtex
+	m.uv1_triplanar = triplanar
+	m.uv1_scale = uv_scale
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mat_cache[key] = m
+	return m
+
+
+func spawn_glb(
+	parent: Node3D,
+	res_path: String,
+	pos: Vector3,
+	rot_y := 0.0,
+	scale_v := Vector3.ONE,
+	mat_overrides := {}
+) -> Node3D:
+	var packed: PackedScene = null
+	if _scene_cache.has(res_path):
+		packed = _scene_cache[res_path]
+	elif ResourceLoader.exists(res_path):
+		packed = load(res_path)
+		_scene_cache[res_path] = packed
+	if packed == null:
+		return null
+	var inst := packed.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.position = pos
+	inst.rotation.y = rot_y
+	inst.scale = scale_v
+	parent.add_child(inst)
+	if not mat_overrides.is_empty():
+		_apply_material_overrides(inst, mat_overrides)
+	return inst
+
+
+func _apply_material_overrides(node: Node, overrides: Dictionary) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var smat := mi.mesh.surface_get_material(s)
+				var sname := smat.resource_name if smat != null else ""
+				for key in overrides.keys():
+					if sname == key or sname.begins_with(key + "."):
+						mi.set_surface_override_material(s, overrides[key])
+						break
+	for child in node.get_children():
+		_apply_material_overrides(child, overrides)
 
 
 func pbr_mat(

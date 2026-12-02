@@ -26,17 +26,15 @@ func _build_roads_and_paving(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	var side_w: float = cfg.side_street_width
 	var main_w: float = cfg.main_street_width
 
-	var asphalt_mat := m.pbr_mat(
+	var asphalt_mat := m.ph_pbr_mat(
 		"asphalt",
-		"asphalt_albedo.png",
-		"asphalt_normal.png",
-		"asphalt_rough.png",
-		Color.WHITE,
+		"asphalt_02",
+		Color("b2b6bc"),
 		0.0,
-		0.82,
-		Vector3(0.22, 0.22, 0.22),
+		0.90,
+		Vector3(0.24, 0.24, 0.24),
 		true,
-		0.9
+		0.85
 	)
 	var paving_mat := m.pbr_mat(
 		"paving_grey",
@@ -337,11 +335,11 @@ func _build_trees(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	var side_w: float = cfg.side_street_width
 	var x_opp := x_kerb + side_w
 
-	var bark_mat := m.solid_mat("tree_bark", Color("45372b"), 0.0, 0.92)
+	var bark_mat := m.ph_pbr_mat("tree_bark", "bark_brown_02", Color("9a8b7d"), 0.0, 0.94, Vector3(1.2, 1.2, 1.2), false, 0.95)
 	var soil_mat := m.solid_mat("tree_soil", Color("332b22"), 0.0, 0.96)
 	var rim_mat := m.solid_mat("tree_rim", Color("8d918e"), 0.0, 0.85)
-	var leaf_mat_1 := m.foliage_mat("foliage_1", Color(0.68, 0.80, 0.60))
-	var leaf_mat_2 := m.foliage_mat("foliage_2", Color(0.54, 0.68, 0.48))
+	var leaf_mat_1 := m.foliage_mat("foliage_1", Color(0.72, 0.84, 0.64))
+	var leaf_mat_2 := m.foliage_mat("foliage_2", Color(0.60, 0.74, 0.54))
 
 	# Carefully placed tropical roadside trees (matching photo composition!)
 	var trees := [
@@ -382,57 +380,13 @@ func _build_tropical_tree(
 		m.box(tree, Vector3(0, 0.018, 0), Vector3(1.18, 0.036, 1.18), rim_mat, false)
 		m.box(tree, Vector3(0, 0.025, 0), Vector3(0.96, 0.032, 0.96), soil_mat, false)
 
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_val
-
-	# Slightly crooked natural tropical trunk
-	var h1 := 2.35 * sc
-	var h2 := 1.45 * sc
-	m.cyl(tree, Vector3(0, h1 * 0.5, 0), 0.19 * sc, h1, bark_mat, 0.13 * sc, 10)
-	var upper := m.cyl(tree, Vector3(0.06 * sc, h1 + h2 * 0.45, -0.04 * sc), 0.13 * sc, h2, bark_mat, 0.08 * sc, 9)
-	upper.rotation.z = -0.08
-
-	# 6 spreading main limbs with lush crossed alpha-cutout leaf-cluster canopies!
-	var crown_base := Vector3(0.06 * sc, h1 + h2 * 0.72, -0.04 * sc)
-	var branch_count := 6
-	for i in range(branch_count):
-		var a := (TAU * float(i) / float(branch_count)) + rng.randf_range(-0.22, 0.22)
-		var blen := rng.randf_range(1.95, 2.75) * sc
-		var pitch := rng.randf_range(0.62, 0.98)
-		var dir := Vector3(cos(a) * sin(pitch), cos(pitch), sin(a) * sin(pitch))
-		var mid := crown_base + dir * (blen * 0.5)
-		var tip := crown_base + dir * blen
-
-		var br := m.cyl(tree, mid, 0.075 * sc, blen, bark_mat, 0.032 * sc, 7)
-		var up_axis := dir.normalized()
-		var right_axis := up_axis.cross(Vector3.FORWARD)
-		if right_axis.length_squared() < 0.01:
-			right_axis = up_axis.cross(Vector3.RIGHT)
-		right_axis = right_axis.normalized()
-		var fwd_axis := right_axis.cross(up_axis).normalized()
-		br.basis = Basis(right_axis, up_axis, fwd_axis)
-
-		# Cluster of multi-angled crossed leaf cards around each branch tip & mid-branch
-		for cl in range(3):
-			var cpos := tip.lerp(mid, float(cl) * 0.28) + Vector3(
-				rng.randf_range(-0.55, 0.55) * sc,
-				rng.randf_range(-0.22, 0.42) * sc,
-				rng.randf_range(-0.55, 0.55) * sc
-			)
-			var card_sz := rng.randf_range(1.75, 2.45) * sc
-			var lmat := leaf_mat_1 if (i + cl) % 2 == 0 else leaf_mat_2
-			# 3 intersecting angled cards per cluster = full volumetric lush canopy from every angle!
-			for k in range(3):
-				var q := m.quad(tree, cpos, Vector2(card_sz, card_sz), lmat, true)
-				q.rotation = Vector3(
-					rng.randf_range(-0.48, 0.48),
-					float(k) * (PI / 3.0) + rng.randf_range(-0.2, 0.2),
-					rng.randf_range(-0.25, 0.25)
-				)
-	# Top crown cap cluster
-	for k in range(4):
-		var q := m.quad(tree, crown_base + Vector3(0, 1.55 * sc, 0), Vector2(2.45 * sc, 2.45 * sc), leaf_mat_1, true)
-		q.rotation = Vector3(rng.randf_range(-0.35, 0.35), float(k) * (PI * 0.25), rng.randf_range(-0.2, 0.2))
+	var glb_path := "res://street/models/tropical_tree_a.glb" if seed_val % 2 == 0 else "res://street/models/tropical_tree_b.glb"
+	var lmat := leaf_mat_1 if seed_val % 3 != 0 else leaf_mat_2
+	var yaw := fmod(float(seed_val) * 1.73, TAU)
+	m.spawn_glb(tree, glb_path, Vector3.ZERO, yaw, Vector3.ONE * sc, {
+		"tree_bark": bark_mat,
+		"tree_foliage": lmat,
+	})
 
 
 func _build_vehicles(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
@@ -468,179 +422,32 @@ func _build_car(parent: Node3D, pos: Vector3, rot_y: float, body_col: Color, lig
 	car.rotation.y = rot_y
 	parent.add_child(car)
 
-	var paint := m.solid_mat("car_paint_%s" % body_col.to_html(false), body_col, 0.32, 0.36, 0.35)
-	var trim_dark := m.solid_mat("car_trim", Color("1c1f22"), 0.15, 0.58)
-	var glass := m.solid_mat("car_glass", Color("1b242c"), 0.18, 0.16, 0.45)
-	var tyre := m.solid_mat("car_tyre", Color("18191b"), 0.0, 0.88)
-	var rim := m.solid_mat("car_rim", Color("9aa0a6"), 0.75, 0.30)
-	var plate_bg := m.solid_mat("car_plate", Color("121416"), 0.0, 0.5)
-	var head_mat := m.emissive_mat("car_headlight", Color("fff9ea"), Color("ffefc8"), 3.6 if lights_on else 0.1, m.headlight_materials)
-	var tail_mat := m.emissive_mat("car_taillight", Color("b81818"), Color("ff241c"), 3.8 if lights_on else 0.1, m.taillight_materials)
-	var rev_mat := m.solid_mat("car_reverse", Color("dce0e4"), 0.1, 0.22)
+	var paint := m.solid_mat("car_paint_%s" % body_col.to_html(false), body_col, 0.38, 0.28, 0.50)
+	var head_mat := m.emissive_mat("car_headlight_%s" % str(lights_on), Color("fff9ea"), Color("ffefc8"), 3.6 if lights_on else 0.08, m.headlight_materials)
+	var tail_mat := m.emissive_mat("car_taillight_%s" % str(lights_on), Color("b81818"), Color("ff241c"), 3.8 if lights_on else 0.08, m.taillight_materials)
 
-	# Smooth sculpted car silhouette extruded along X width (local +Z = front, -Z = rear!)
-	var body_mesh := _make_car_body_mesh(1.74)
-	m.part(car, body_mesh, Vector3.ZERO, paint, true)
-
-	# Upper cabin glasshouse slightly narrower for realistic tumblehome!
-	var cabin_mesh := _make_car_cabin_mesh(1.48)
-	m.part(car, cabin_mesh, Vector3.ZERO, glass, false)
-	# Painted roof cap & flush side pillars framing the glass windows!
-	m.box(car, Vector3(0, 1.375, -0.26), Vector3(1.42, 0.055, 1.50), paint)
-	for sx in [-0.715, 0.715]:
-		m.box(car, Vector3(sx, 1.13, -0.20), Vector3(0.05, 0.44, 0.09), trim_dark)
-
-	# Lower dark bumper valances & grille
-	m.box(car, Vector3(0, 0.32, 2.08), Vector3(1.66, 0.24, 0.14), trim_dark)
-	m.box(car, Vector3(0, 0.52, 2.13), Vector3(0.92, 0.20, 0.05), trim_dark)
-	m.box(car, Vector3(0, 0.32, -2.06), Vector3(1.66, 0.24, 0.14), trim_dark)
-	# License plates (front & rear)
-	m.box(car, Vector3(0, 0.44, 2.155), Vector3(0.42, 0.10, 0.02), plate_bg, false)
-	m.box(car, Vector3(0, 0.58, -2.125), Vector3(0.42, 0.10, 0.02), plate_bg, false)
-
-	# Glowing headlights & taillights (with reverse light accents)!
-	for sx in [-0.62, 0.62]:
-		m.box(car, Vector3(sx, 0.64, 2.08), Vector3(0.32, 0.14, 0.10), head_mat, false)
-		m.box(car, Vector3(sx, 0.73, -2.06), Vector3(0.36, 0.13, 0.09), tail_mat, false)
-		m.box(car, Vector3(sx * 0.72, 0.73, -2.07), Vector3(0.11, 0.07, 0.08), rev_mat, false)
-		# Side mirrors
-		m.box(car, Vector3(sx * 1.46, 0.96, 0.62), Vector3(0.18, 0.10, 0.12), paint)
-
-	# 4 Wheels (rubber tyres + recessed metallic alloy rims)
-	for sx in [-0.82, 0.82]:
-		for sz in [-1.26, 1.28]:
-			var w := m.cyl(car, Vector3(sx, 0.31, sz), 0.31, 0.21, tyre, -1.0, 20)
-			w.rotation.z = PI * 0.5
-			var hub := m.cyl(car, Vector3(sx + signf(sx) * 0.015, 0.31, sz), 0.17, 0.19, rim, -1.0, 14, false)
-			hub.rotation.z = PI * 0.5
+	m.spawn_glb(car, "res://street/models/car_sedan.glb", Vector3.ZERO, 0.0, Vector3.ONE, {
+		"car_paint": paint,
+		"car_headlight": head_mat,
+		"car_taillight": tail_mat,
+	})
 
 	if lights_on:
 		# Subtle red taillight glow on road behind moving/idling cars
 		m.add_omni(car, Vector3(0, 0.65, -2.45), Color("ff3222"), 0.55, 3.8, m.street_lights, false)
 
 
-func _make_car_body_mesh(width: float) -> ArrayMesh:
-	# Side profile (z, y) from rear bumper over hood and back along underbody (CCW in ZY)
-	var prof := PackedVector2Array([
-		Vector2(-2.08, 0.24),
-		Vector2(-2.11, 0.58),
-		Vector2(-2.02, 0.88),
-		Vector2(-1.55, 0.95),
-		Vector2(-1.05, 1.38),
-		Vector2(0.45, 1.38),
-		Vector2(1.06, 0.94),
-		Vector2(1.94, 0.80),
-		Vector2(2.14, 0.56),
-		Vector2(2.10, 0.24),
-	])
-	return _extrude_zy_profile(prof, width)
-
-
-func _make_car_cabin_mesh(width: float) -> ArrayMesh:
-	var prof := PackedVector2Array([
-		Vector2(-1.46, 0.91),
-		Vector2(-1.02, 1.35),
-		Vector2(0.42, 1.35),
-		Vector2(1.02, 0.91),
-	])
-	return _extrude_zy_profile(prof, width)
-
-
-func _extrude_zy_profile(prof: PackedVector2Array, width: float) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hx := width * 0.5
-	var n := prof.size()
-	# Extruded perimeter band
-	for i in range(n):
-		var p0 := prof[i]
-		var p1 := prof[(i + 1) % n]
-		var a := Vector3(-hx, p0.y, p0.x)
-		var b := Vector3(hx, p0.y, p0.x)
-		var c := Vector3(hx, p1.y, p1.x)
-		var d := Vector3(-hx, p1.y, p1.x)
-		st.add_vertex(a); st.add_vertex(c); st.add_vertex(b)
-		st.add_vertex(a); st.add_vertex(d); st.add_vertex(c)
-	# Side caps (left -hx, right +hx) via fan from centroid
-	var cen := Vector2.ZERO
-	for p in prof:
-		cen += p
-	cen /= float(n)
-	for i in range(n):
-		var p0 := prof[i]
-		var p1 := prof[(i + 1) % n]
-		# Right side (+hx)
-		st.add_vertex(Vector3(hx, cen.y, cen.x))
-		st.add_vertex(Vector3(hx, p0.y, p0.x))
-		st.add_vertex(Vector3(hx, p1.y, p1.x))
-		# Left side (-hx)
-		st.add_vertex(Vector3(-hx, cen.y, cen.x))
-		st.add_vertex(Vector3(-hx, p1.y, p1.x))
-		st.add_vertex(Vector3(-hx, p0.y, p0.x))
-	st.generate_normals()
-	return st.commit()
-
-
 func _build_motorbike(parent: Node3D, pos: Vector3, rot_y: float, fairing_col: Color, m: Mats) -> void:
 	var bike := Node3D.new()
 	bike.position = pos
 	bike.rotation.y = rot_y
-	bike.rotation.z = 0.09 # Slight realistic kickstand lean!
+	bike.rotation.z = 0.09
 	parent.add_child(bike)
 
-	var paint := m.solid_mat("bike_paint_%s" % fairing_col.to_html(false), fairing_col, 0.42, 0.28, 0.65)
-	var black := m.solid_mat("bike_black", Color("181a1d"), 0.1, 0.78)
-	var seat_mat := m.solid_mat("bike_seat", Color("222326"), 0.0, 0.78)
-	var alloy := m.solid_mat("bike_alloy", Color("464c52"), 0.75, 0.32)
-	var chrome := m.solid_mat("bike_chrome", Color("9aa2a8"), 0.85, 0.25)
-	var tail_mat := m.solid_mat("bike_tail", Color("9c1c1c"), 0.1, 0.25)
-	var head_mat := m.solid_mat("bike_head", Color("cfd8de"), 0.2, 0.18)
-
-	# Front & rear wheels (realistic dark gunmetal alloy hubs inside matte black tyres!)
-	for wz in [-0.60, 0.64]:
-		var w := m.cyl(bike, Vector3(0, 0.27, wz), 0.27, 0.095, black, -1.0, 18)
-		w.rotation.z = PI * 0.5
-		var rim := m.cyl(bike, Vector3(0, 0.27, wz), 0.15, 0.098, alloy, -1.0, 12, false)
-		rim.rotation.z = PI * 0.5
-		var hub := m.cyl(bike, Vector3(0, 0.27, wz), 0.055, 0.115, chrome, -1.0, 10, false)
-		hub.rotation.z = PI * 0.5
-
-	# Front forks & mudguard
-	for sx in [-0.085, 0.085]:
-		var fork := m.cyl(bike, Vector3(sx, 0.56, 0.54), 0.018, 0.64, chrome, -1.0, 8)
-		fork.rotation.x = 0.34
-	m.box(bike, Vector3(0, 0.49, 0.64), Vector3(0.13, 0.045, 0.34), paint)
-
-	# Front leg-shield & sleek angled cowling fairing + smoked visor
-	var cowl := m.box(bike, Vector3(0, 0.66, 0.42), Vector3(0.32, 0.44, 0.22), paint)
-	cowl.rotation.x = 0.30
-	m.box(bike, Vector3(0, 0.92, 0.40), Vector3(0.24, 0.14, 0.20), paint)
-	var visor := m.box(bike, Vector3(0, 1.03, 0.42), Vector3(0.20, 0.14, 0.04), black)
-	visor.rotation.x = -0.35
-	m.box(bike, Vector3(0, 0.92, 0.50), Vector3(0.15, 0.09, 0.04), head_mat, false)
-
-	# Handlebars + grips + mirrors
-	var bar := m.cyl(bike, Vector3(0, 0.98, 0.36), 0.015, 0.66, black, -1.0, 8)
-	bar.rotation.z = PI * 0.5
-	for sx in [-0.26, 0.26]:
-		m.cyl(bike, Vector3(sx, 1.07, 0.36), 0.008, 0.16, black, -1.0, 6, false)
-		m.box(bike, Vector3(sx * 1.12, 1.15, 0.36), Vector3(0.11, 0.065, 0.025), black, false)
-
-	# Step-through body frame & engine casing
-	m.box(bike, Vector3(0, 0.46, -0.05), Vector3(0.28, 0.26, 0.72), black)
-	m.box(bike, Vector3(0, 0.60, -0.26), Vector3(0.32, 0.24, 0.68), paint)
-	# Contoured black seat
-	var seat := m.box(bike, Vector3(0, 0.76, -0.22), Vector3(0.27, 0.11, 0.66), seat_mat)
-	seat.rotation.x = -0.05
-	# Rear mudguard + taillight + chrome exhaust muffler
-	var mud := m.box(bike, Vector3(0, 0.56, -0.74), Vector3(0.16, 0.24, 0.08), black)
-	mud.rotation.x = 0.38
-	m.box(bike, Vector3(0, 0.68, -0.68), Vector3(0.16, 0.09, 0.06), tail_mat, false)
-	var exhaust := m.cyl(bike, Vector3(0.17, 0.34, -0.44), 0.045, 0.68, chrome, 0.032, 10)
-	exhaust.rotation.x = PI * 0.5 + 0.14
-	# Kickstand
-	var stand := m.cyl(bike, Vector3(-0.14, 0.17, -0.10), 0.012, 0.34, black, -1.0, 6, false)
-	stand.rotation.z = 0.32
+	var paint := m.solid_mat("bike_paint_%s" % fairing_col.to_html(false), fairing_col, 0.42, 0.26, 0.65)
+	m.spawn_glb(bike, "res://street/models/motorbike.glb", Vector3.ZERO, 0.0, Vector3.ONE, {
+		"bike_paint": paint,
+	})
 
 
 func _build_pedestrians(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
@@ -677,64 +484,35 @@ func _build_person(
 	skin_col: Color,
 	hijab_col: Color,
 	has_bag: bool,
-	stride: float,
+	_stride: float,
 	idx: int,
 	m: Mats
 ) -> void:
-	var p := Node3D.new()
-	p.position = pos
-	p.rotation.y = rot_y
-	parent.add_child(p)
-
 	var shirt := m.solid_mat("ped_shirt_%d" % idx, shirt_col, 0.0, 0.82)
 	var pants := m.solid_mat("ped_pants_%d" % idx, pants_col, 0.0, 0.85)
-	var skin := m.solid_mat("ped_skin_%d" % idx, skin_col, 0.0, 0.65)
-	var hair := m.solid_mat("ped_hair", Color("1a1817"), 0.0, 0.72)
-	var shoe := m.solid_mat("ped_shoe", Color("262220"), 0.0, 0.65)
-	var bag_mat := m.solid_mat("ped_bag", Color("282c32"), 0.0, 0.78)
+	var skin := m.solid_mat("ped_skin_%d" % idx, skin_col, 0.0, 0.62)
+	var accent_col := hijab_col if hijab_col.a > 0.5 else Color("282c32")
+	var accent := m.solid_mat("ped_accent_%d" % idx, accent_col, 0.0, 0.80)
 
-	# Legs in natural walking stride
-	for side in [-1.0, 1.0]:
-		var leg_piv := Node3D.new()
-		leg_piv.position = Vector3(side * 0.10, 0.88, 0)
-		leg_piv.rotation.x = side * stride
-		p.add_child(leg_piv)
-		m.cyl(leg_piv, Vector3(0, -0.40, 0), 0.068, 0.80, pants, 0.088, 10)
-		m.box(leg_piv, Vector3(0, -0.82, 0.05), Vector3(0.11, 0.08, 0.22), shoe)
-
-	# Torso & shoulders
-	m.cyl(p, Vector3(0, 1.15, 0), 0.16, 0.56, shirt, 0.19, 12)
-	m.sphere(p, Vector3(0, 1.40, 0), 0.195, 0.16, shirt)
-
-	# Arms swinging opposite to legs
-	for side in [-1.0, 1.0]:
-		var arm_piv := Node3D.new()
-		arm_piv.position = Vector3(side * 0.22, 1.38, 0)
-		arm_piv.rotation.x = -side * stride * 0.85
-		arm_piv.rotation.z = side * 0.08
-		p.add_child(arm_piv)
-		m.cyl(arm_piv, Vector3(0, -0.14, 0), 0.052, 0.28, shirt, 0.062, 8)
-		m.cyl(arm_piv, Vector3(0, -0.36, 0), 0.040, 0.26, skin, 0.048, 8)
-
-	# Neck & head
-	m.cyl(p, Vector3(0, 1.48, 0), 0.052, 0.10, skin, -1.0, 8)
-	m.sphere(p, Vector3(0, 1.60, 0), 0.115, 0.24, skin)
+	var glb_path := "res://street/models/pedestrian_walk.glb"
 	if hijab_col.a > 0.5:
-		var hmat := m.solid_mat("ped_hijab_%d" % idx, hijab_col, 0.0, 0.82)
-		m.sphere(p, Vector3(0, 1.61, -0.02), 0.128, 0.26, hmat)
-		m.cyl(p, Vector3(0, 1.43, -0.01), 0.15, 0.22, hmat, 0.12, 10)
-	else:
-		m.sphere(p, Vector3(0, 1.64, -0.015), 0.118, 0.17, hair)
+		glb_path = "res://street/models/pedestrian_hijab.glb"
+	elif has_bag:
+		glb_path = "res://street/models/pedestrian_backpack.glb"
 
-	if has_bag:
-		m.box(p, Vector3(0, 1.20, -0.19), Vector3(0.28, 0.40, 0.15), bag_mat)
+	m.spawn_glb(parent, glb_path, pos, rot_y, Vector3.ONE, {
+		"ped_shirt": shirt,
+		"ped_pants": pants,
+		"ped_skin": skin,
+		"ped_accent": accent,
+	})
 
 
 func _build_side_street_continuation(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	# Shophouse block behind the back service lane (z < -8.0) so looking down the side street has realistic depth!
 	var x1: float = cfg.unit_max_x
 	var z_start: float = cfg.unit_back_z - cfg.service_lane_width
-	var concrete_aged := m.pbr_mat("concrete_aged", "concrete_aged_albedo.png", "concrete_aged_normal.png", "", Color.WHITE, 0.0, 0.88, Vector3(0.24, 0.24, 0.24), true, 0.85)
+	var concrete_aged := m.ph_pbr_mat("concrete_aged", "concrete_wall_006", Color("aeb5bc"), 0.0, 0.92, Vector3(0.26, 0.26, 0.26), true, 0.90)
 	var dark_metal := m.solid_mat("dark_metal", Color("262a2c"), 0.45, 0.48)
 	var roof_red := m.solid_mat("roof_terracotta", Color("8f4536"), 0.05, 0.72)
 

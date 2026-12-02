@@ -60,29 +60,25 @@ func _build_mamak_unit(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 		true,
 		0.35
 	)
-	var cream_ext := m.pbr_mat(
+	var cream_ext := m.ph_pbr_mat(
 		"plaster_cream",
-		"plaster_cream_albedo.png",
-		"plaster_normal.png",
-		"plaster_rough.png",
-		Color.WHITE,
+		"painted_plaster_wall",
+		Color("efe2bc"),
 		0.0,
-		0.82,
-		Vector3(0.28, 0.28, 0.28),
+		0.88,
+		Vector3(0.32, 0.32, 0.32),
 		true,
-		0.75
+		0.72
 	)
-	var green_ext := m.pbr_mat(
+	var green_ext := m.ph_pbr_mat(
 		"plaster_green",
-		"plaster_green_albedo.png",
-		"plaster_normal.png",
-		"",
-		Color.WHITE,
+		"painted_plaster_wall",
+		Color("3b744e"),
 		0.0,
-		0.76,
-		Vector3(0.45, 0.45, 0.45),
+		0.84,
+		Vector3(0.38, 0.38, 0.38),
 		true,
-		0.65
+		0.68
 	)
 	var green_dark := m.solid_mat("mamak_green_dark", Color("15482e"), 0.15, 0.45)
 	var ceiling_mat := m.solid_mat("interior_ceiling", Color("ece9df"), 0.0, 0.88)
@@ -318,39 +314,8 @@ func _build_louvre_window(
 	m.box(wnode, Vector3(0, -height * 0.5 + 0.02, 0.05), Vector3(width, 0.04, 0.05), frame_mat, false)
 
 
-func _build_ac_unit(parent: Node3D, pos: Vector3, rot_y: float, m: Mats, steel_mat: Material, dark_metal: Material) -> void:
-	var ac := Node3D.new()
-	ac.position = pos
-	ac.rotation.y = rot_y
-	parent.add_child(ac)
-
-	var body_mat := m.solid_mat("ac_body", Color("d8d6ce"), 0.06, 0.55)
-	var pipe_mat := m.solid_mat("ac_pipe", Color("cfc9be"), 0.0, 0.72)
-
-	# Main outdoor condenser chassis
-	m.box(ac, Vector3(0, 0, 0), Vector3(0.76, 0.54, 0.28), body_mat)
-	# Top cap lip
-	m.box(ac, Vector3(0, 0.275, 0), Vector3(0.79, 0.025, 0.30), body_mat)
-	# Circular recessed fan cavity on front face
-	var fan_bg := m.cyl(ac, Vector3(-0.11, 0.0, 0.142), 0.20, 0.018, dark_metal, -1.0, 18, false)
-	fan_bg.rotation.x = PI * 0.5
-	# Protective grille bars over fan
-	for k in range(-2, 3):
-		m.box(ac, Vector3(-0.11, k * 0.065, 0.155), Vector3(0.36, 0.010, 0.008), body_mat, false)
-	m.box(ac, Vector3(-0.11, 0.0, 0.157), Vector3(0.014, 0.36, 0.008), body_mat, false)
-	# Side service cover panel
-	m.box(ac, Vector3(0.24, 0.0, 0.144), Vector3(0.18, 0.44, 0.012), steel_mat, false)
-	# L-shaped mounting brackets anchored to wall
-	for sx in [-0.26, 0.26]:
-		m.box(ac, Vector3(sx, -0.29, -0.02), Vector3(0.035, 0.035, 0.36), dark_metal)
-		m.box(ac, Vector3(sx, -0.42, -0.17), Vector3(0.035, 0.30, 0.035), dark_metal)
-		# Diagonal strut
-		var strut := m.box(ac, Vector3(sx, -0.37, -0.06), Vector3(0.022, 0.022, 0.26), dark_metal)
-		strut.rotation.x = 0.65
-	# Insulated copper/PVC refrigerant pipe curving into wall
-	m.cyl(ac, Vector3(0.41, -0.04, -0.05), 0.022, 0.38, pipe_mat, -1.0, 8, false)
-	var pipe_in := m.cyl(ac, Vector3(0.41, 0.14, -0.14), 0.022, 0.20, pipe_mat, -1.0, 8, false)
-	pipe_in.rotation.x = PI * 0.5
+func _build_ac_unit(parent: Node3D, pos: Vector3, rot_y: float, m: Mats, _steel_mat: Material, _dark_metal: Material) -> void:
+	m.spawn_glb(parent, "res://street/models/ac_condenser.glb", pos, rot_y, Vector3.ONE)
 
 
 func _build_side_awning(parent: Node3D, m: Mats, cfg: Dictionary, steel_mat: Material) -> void:
@@ -454,17 +419,15 @@ func _build_neighbour_row(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	var unit_w: float = cfg.neighbour_unit_width
 	var count: int = cfg.neighbour_count
 
-	var concrete_aged := m.pbr_mat(
+	var concrete_aged := m.ph_pbr_mat(
 		"concrete_aged",
-		"concrete_aged_albedo.png",
-		"concrete_aged_normal.png",
-		"",
-		Color.WHITE,
+		"concrete_wall_006",
+		Color("aeb5bc"),
 		0.0,
-		0.88,
-		Vector3(0.24, 0.24, 0.24),
+		0.92,
+		Vector3(0.26, 0.26, 0.26),
 		true,
-		0.85
+		0.90
 	)
 	var concrete_trim := m.solid_mat("concrete_trim", Color("b5b6b0"), 0.0, 0.85)
 	var steel_mat := m.solid_mat("galv_steel", Color("9ca3a6"), 0.65, 0.38)
@@ -571,12 +534,11 @@ func _build_neighbour_row(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 				m.quad(row, Vector3(ux0 + 1.10, 1.45, recess_z + 0.02), Vector2(1.75, 2.8), glass, false)
 				m.quad(row, Vector3(ux1 - 1.10, 1.45, recess_z + 0.02), Vector2(1.75, 2.8), glass, false)
 			else:
-				# Kedai Runcit: rolled-up shutter housing + wide open entrance + plastic stool/crates
+				# Kedai Runcit: rolled-up shutter housing + wide open entrance + real Poly Haven CC0 plastic crates!
 				m.box(row, Vector3(ucx, gf_h - 0.24, recess_z), Vector3(unit_w - 0.2, 0.44, 0.34), dark_metal)
-				var crate_red := m.solid_mat("crate_red", Color("c4322a"), 0.0, 0.45)
-				var crate_blue := m.solid_mat("crate_blue", Color("2662a8"), 0.0, 0.45)
-				m.box(row, Vector3(ux0 + 0.65, 0.20, recess_z + 0.35), Vector3(0.42, 0.40, 0.32), crate_red)
-				m.box(row, Vector3(ux0 + 0.65, 0.60, recess_z + 0.35), Vector3(0.42, 0.40, 0.32), crate_blue)
+				var crate_path := "res://street/polyhaven/models/plastic_crate_01/plastic_crate_01_1k.gltf"
+				m.spawn_glb(row, crate_path, Vector3(ux0 + 0.65, 0.0, recess_z + 0.38), 0.15, Vector3.ONE * 1.15)
+				m.spawn_glb(row, crate_path, Vector3(ux0 + 0.67, 0.32, recess_z + 0.38), -0.08, Vector3.ONE * 1.15)
 
 			# Real interior light spilling brightly onto the covered five-foot way!
 			m.add_omni(row, Vector3(ucx, gf_h - 0.45, recess_z - 0.6), spec.light, 2.1, 8.5, m.shop_lights, false)
@@ -633,11 +595,11 @@ func _build_across_side_street_row(parent: Node3D, m: Mats, cfg: Dictionary) -> 
 	var gf_h := 3.45
 	var uf_h := 3.45
 
-	var concrete_aged := m.pbr_mat("concrete_aged", "concrete_aged_albedo.png", "concrete_aged_normal.png", "", Color.WHITE, 0.0, 0.88, Vector3(0.24, 0.24, 0.24), true, 0.85)
+	var concrete_aged := m.ph_pbr_mat("concrete_aged", "concrete_wall_006", Color("aeb5bc"), 0.0, 0.92, Vector3(0.26, 0.26, 0.26), true, 0.90)
 	var roof_red := m.solid_mat("roof_terracotta", Color("8f4536"), 0.05, 0.72)
 	var dark_metal := m.solid_mat("dark_metal", Color("262a2c"), 0.45, 0.48)
 	var steel_mat := m.solid_mat("galv_steel", Color("9ca3a6"), 0.65, 0.38)
-	var cream_ext := m.pbr_mat("plaster_cream", "plaster_cream_albedo.png", "plaster_normal.png", "plaster_rough.png", Color.WHITE, 0.0, 0.82, Vector3(0.28, 0.28, 0.28), true, 0.75)
+	var cream_ext := m.ph_pbr_mat("plaster_cream", "painted_plaster_wall", Color("efe2bc"), 0.0, 0.88, Vector3(0.32, 0.32, 0.32), true, 0.72)
 
 	var shops := [
 		{"sign": "sign_bakeri.png", "shelf": "shelf_bakery_albedo.png", "light": Color("ffe2ae")},
@@ -697,8 +659,8 @@ func _build_across_main_street_row(parent: Node3D, m: Mats, cfg: Dictionary) -> 
 	parent.add_child(row)
 
 	var z_face: float = cfg.unit_front_z + cfg.five_foot_width + cfg.main_street_width + 4.8
-	var concrete_aged := m.pbr_mat("concrete_aged", "concrete_aged_albedo.png", "concrete_aged_normal.png", "", Color.WHITE, 0.0, 0.88, Vector3(0.24, 0.24, 0.24), true, 0.85)
-	var cream_ext := m.pbr_mat("plaster_cream", "plaster_cream_albedo.png", "plaster_normal.png", "plaster_rough.png", Color.WHITE, 0.0, 0.82, Vector3(0.28, 0.28, 0.28), true, 0.75)
+	var concrete_aged := m.ph_pbr_mat("concrete_aged", "concrete_wall_006", Color("aeb5bc"), 0.0, 0.92, Vector3(0.26, 0.26, 0.26), true, 0.90)
+	var cream_ext := m.ph_pbr_mat("plaster_cream", "painted_plaster_wall", Color("efe2bc"), 0.0, 0.88, Vector3(0.32, 0.32, 0.32), true, 0.72)
 	var roof_red := m.solid_mat("roof_terracotta", Color("8f4536"), 0.05, 0.72)
 	var dark_metal := m.solid_mat("dark_metal", Color("262a2c"), 0.45, 0.48)
 	var steel_mat := m.solid_mat("galv_steel", Color("9ca3a6"), 0.65, 0.38)
