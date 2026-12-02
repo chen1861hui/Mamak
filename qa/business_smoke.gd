@@ -9,6 +9,7 @@ extends SceneTree
 #   --resume=<checkpoint> relaunch, continue the save, verify, finish the day
 #   --limits              cash, transit and bankruptcy boundaries
 const Stage = preload("res://diner.gd").Stage
+const Layout = preload("res://layout_v3.gd")
 var shop
 var bot
 var failed := false
@@ -55,6 +56,8 @@ func run():
 		await plates_and_washing()
 	elif "--patience" in OS.get_cmdline_user_args():
 		await patience_checks()
+	elif "--layout" in OS.get_cmdline_user_args():
+		await corner_layout_checks()
 	else:
 		await full_days()
 	finish()
@@ -184,11 +187,11 @@ func resume_from(name: String):
 			check(g != null,"diner still waiting at BAYAR")
 			await bot.step()
 			check(s.revenue_sen == e_service.revenue + s.PRICE_SEN and s.paid_today == 1,"payment taken once after resume")
-			await bot.stand(Vector3(-4.72,0.87,4.5),s.till.to_global(Vector3(0,0.79,0)))
+			await bot.stand(Layout.TILL_STAND,s.till.to_global(Vector3(0,0.79,0)))
 			await bot.press()
 			check(s.revenue_sen == e_service.revenue + s.PRICE_SEN,"pressing the till again takes nothing")
 		"paid":
-			await bot.stand(Vector3(-4.72,0.87,4.5),s.till.to_global(Vector3(0,0.79,0)))
+			await bot.stand(Layout.TILL_STAND,s.till.to_global(Vector3(0,0.79,0)))
 			await bot.press()
 			check(s.revenue_sen == e_service.revenue and s.paid_today == 1,"already-paid diner is not charged again")
 			await bot.frames(60)
@@ -265,18 +268,23 @@ func full_days():
 	await bot.run_until(func(): return s.delivery.in_transit() > 0,2000)
 	check(s.wallet_sen == s.START_WALLET_SEN - s.CRATE_PRICE_SEN,"crate charged on order")
 	await bot.run_until(func(): return s.delivery.state == s.delivery.State.UNLOAD,3000)
-	check(s.delivery.abang.visible and s.delivery.truck.visible,"abang and lorry at the shopfront")
+	check(s.delivery.abang.visible and s.delivery.truck.visible,"abang and lorry in the service lane")
+	await bot.run_until(func(): return not bot.dishes("crate").is_empty(),2000)
+	check(bot.dishes("crate")[0].global_position.z < -3.2,"crate dropped outside the back door")
 	await bot.run_until(func(): return shop.hand == "crate",4000)
-	check(shop.hand == "crate","crate lifted off the apron")
+	check(shop.hand == "crate","crate lifted from the service lane")
 	await bot.run_until(func(): return s.bowl_stock > 0,500)
 	check(s.bowl_stock == s.CRATE_PORTIONS and bot.dishes("crate").is_empty(),"crate emptied into bowl")
-	# Two guests seated, the third waits at the door until a table is cleared.
-	var seen := {"waited":false}
+	# Day 1 receives guests from both main street and side street.
+	var seen := {"main":false,"side":false}
 	await bot.run_until(func():
-		if not bot.guests_in([Stage.QUEUE]).is_empty() and s.free_table() == 0 and s.objective().contains("脏盘"):
-			seen.waited = true
+		for g in s.guests:
+			if g.entry == "main":
+				seen.main = true
+			elif g.entry == "side":
+				seen.side = true
 		return s.closed,90000)
-	check(seen.waited,"a diner arrived while every table had dirty plates; HUD asked to clear them")
+	check(seen.main and seen.side,"diners arrived from both main street and side street")
 	await finish_day_one()
 	# Day 2: carry-over stock, players choose when to stop.
 	var wallet: int = s.wallet_sen
@@ -347,7 +355,7 @@ func plates_and_washing():
 	check(not shop.player.test_move(grill_spot,Vector3(2.1,0,0)),"cook can reach prep worktop from grill")
 	check(not shop.player.test_move(grill_spot,Vector3(-2.1,0,0)),"cook can reach plate worktop from grill")
 	check(not shop.player.test_move(Transform3D(Basis.IDENTITY,Vector3(2.1,0.9,-1.55)),Vector3(1.8,0,-0.2)),"cook can reach sink from prep worktop")
-	check(not shop.player.test_move(Transform3D(Basis.IDENTITY,Vector3(-4.72,0.9,-1.45)),Vector3(0,0,5.95)),"staff aisle remains clear")
+	check(not shop.player.test_move(Transform3D(Basis.IDENTITY,Vector3(Layout.STAFF_AISLE_X,0.9,-1.45)),Vector3(0,0,6.65)),"staff aisle remains clear")
 	# Finite plate stack runs out.
 	check(s.plate_stock == s.PLATE_COUNT and shop.dishwash.stack_plates.filter(func(p): return p.visible).size() == s.PLATE_COUNT,"plate stack starts with %d visible plates" % s.PLATE_COUNT)
 	var drop_spots := [
@@ -366,13 +374,13 @@ func plates_and_washing():
 	await bot.press()
 	check(shop.hand == "" and shop.notice.contains("空") and shop.notice.contains("水槽"),"empty stack refuses pickup and points to sink")
 	# Dirty plate rules: refused by stack and for plating, allowed on worktop.
-	var dirty_a: StaticBody3D = shop.spawn_dish(Vector3(-2.15,0.845,2.4),"dirty",shop.next_dish_id)
+	var dirty_a: StaticBody3D = shop.spawn_dish(Layout.TABLES[1].pos + Vector3(0,0.445,0),"dirty",shop.next_dish_id)
 	shop.next_dish_id += 1
-	var dirty_b: StaticBody3D = shop.spawn_dish(Vector3(2.15,0.845,2.4),"dirty",shop.next_dish_id)
+	var dirty_b: StaticBody3D = shop.spawn_dish(Layout.TABLES[2].pos + Vector3(0,0.445,0),"dirty",shop.next_dish_id)
 	shop.next_dish_id += 1
 	var cooked: StaticBody3D = shop.spawn_dish(Vector3(2.65,1.045,-0.30),"cooked",shop.next_dish_id)
 	shop.next_dish_id += 1
-	await bot.stand(Vector3(-2.15,0.87,1.15),dirty_a.global_position)
+	await bot.stand(Layout.TABLES[1].stand,dirty_a.global_position)
 	await bot.press()
 	check(shop.hand == "dirty","picked up dirty plate from table")
 	await bot.stand(Vector3(-1.5,0.87,-1.55),bot.STACK)
@@ -429,7 +437,7 @@ func plates_and_washing():
 	await bot.press()
 	check(shop.hand == "" and s.plate_stock == 1 and shop.dishwash.stack_plates[0].visible,"clean plate returned to stack")
 	# Gesture-mode washing at the sink.
-	await bot.stand(Vector3(2.15,0.87,1.15),dirty_b.global_position)
+	await bot.stand(Layout.TABLES[2].stand,dirty_b.global_position)
 	await bot.press()
 	shop.gestures = true
 	await bot.stand(bot.SINK_STAND,shop.dishwash.aim_point())
@@ -505,8 +513,8 @@ func patience_checks():
 	check(shop.notice.contains("等太久"),"walk-out announces short notice to everyone")
 	# Serving a roti to the vacated table must be refused with a clear message.
 	shop._set_hand("meal")
-	var x: float = bot.TABLE_X[watched_table]
-	await bot.stand(Vector3(x,0.87,1.15),Vector3(x-0.3,0.8,2.35))
+	var vacated: Dictionary = Layout.TABLES[watched_table]
+	await bot.stand(vacated.stand,vacated.aim)
 	await bot.press()
 	check(shop.hand == "meal" and shop.notice.contains("没有等餐"),"roti served to vacated table is refused with clear message")
 	shop._set_hand("")
@@ -527,3 +535,111 @@ func patience_checks():
 	var closed_ok: bool = await bot.run_until(func(): return s.closed,40000)
 	check(closed_ok,"day 2 closes cleanly after TUTUP")
 	check(s.summary.get("walked_out",0) >= 1 and shop.summary_text.text.contains("流失 %d 位" % s.summary.walked_out),"closing summary reports 流失 count (%d)" % s.summary.get("walked_out",0))
+
+func route_clear(waypoints: Array, label: String) -> void:
+	var ok := true
+	for i in range(waypoints.size() - 1):
+		var a: Vector3 = waypoints[i]
+		var b: Vector3 = waypoints[i + 1]
+		if shop.player.test_move(Transform3D(Basis.IDENTITY, a), b - a):
+			ok = false
+			break
+	check(ok, label)
+
+func corner_layout_checks():
+	# 1. Previous-layout saves (SAVE_VERSION = 1) are rejected cleanly with a notice.
+	var old_path := ProjectSettings.globalize_path(shop.save_file)
+	var f := FileAccess.open(old_path, FileAccess.WRITE)
+	f.store_string(var_to_str({"version": 1, "service": {"day": 1, "wallet": 1000}}))
+	f.close()
+	var loaded: Dictionary = shop.read_save()
+	check(loaded.is_empty() and shop.stale_save_notice.contains("不兼容"),"old SAVE_VERSION=1 save rejected with clear message")
+	shop.discard_save()
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	var s = shop.service
+	# 2. Physics test_move route verification across kitchen, staff aisle, back door, service lane and every active table.
+	route_clear([Vector3(0,0.9,-1.55), Vector3(2.1,0.9,-1.55), Vector3(3.9,0.9,-1.75), Vector3(5.15,0.9,-1.75), Vector3(5.15,0.9,-4.50)], "cook/runner route grill -> prep -> sink -> back door -> service lane")
+	route_clear([Vector3(0,0.9,-1.55), Vector3(-2.1,0.9,-1.55), Vector3(-3.9,0.9,-1.75), Vector3(Layout.STAFF_AISLE_X,0.9,-1.75), Vector3(Layout.STAFF_AISLE_X,0.9,4.75), Vector3(Layout.STAFF_AISLE_X,0.9,5.20)], "cashier route grill -> pass -> computer -> staff aisle -> till -> sign")
+	route_clear([Vector3(0,0.9,1.20), Vector3(-1.85,0.9,1.20)], "runner pass -> table 01")
+	route_clear([Vector3(0,0.9,1.20), Vector3(1.15,0.9,1.20)], "runner pass -> table 02")
+	route_clear([Vector3(0,0.9,1.20), Vector3(4.15,0.9,1.20)], "runner pass -> table 03")
+	route_clear([Vector3(0,0.9,1.20), Vector3(-0.35,0.9,1.20), Vector3(-0.35,0.9,3.45), Vector3(-1.85,0.9,3.45)], "runner pass -> table 04")
+	route_clear([Vector3(0,0.9,1.20), Vector3(2.65,0.9,1.20), Vector3(2.65,0.9,3.45), Vector3(1.15,0.9,3.45)], "runner pass -> table 05")
+	route_clear([Vector3(0,0.9,1.20), Vector3(5.45,0.9,1.20), Vector3(5.45,0.9,3.45), Vector3(4.15,0.9,3.45)], "runner pass -> table 06")
+	route_clear([Vector3(0,0.9,1.20), Vector3(2.65,0.9,1.20), Vector3(2.65,0.9,6.45), Vector3(3.85,0.9,6.45)], "runner pass -> five-foot table 07")
+	route_clear([Vector3(0,0.9,1.20), Vector3(5.45,0.9,1.20), Vector3(5.45,0.9,1.85), Vector3(6.05,0.9,1.85)], "runner pass -> five-foot table 08")
+	# 3. Crates arrive outside the back door in the service lane and can be carried into the bowl.
+	await bot.stand(Vector3(-3.9,0.87,-1.75),s.computer.global_position)
+	await bot.press()
+	var delivered: bool = await bot.run_until(func(): return not bot.dishes("crate").is_empty(),3000)
+	check(delivered,"crate ordered and delivered")
+	if delivered:
+		var crate: StaticBody3D = bot.dishes("crate")[0]
+		check(crate.global_position.z < -3.2 and absf(crate.global_position.x - Layout.BACK_DOOR_CENTER.x) < 2.2,"crate arrived outside back door in service lane (%s)" % crate.global_position)
+		await bot.stand(Vector3(crate.global_position.x,0.87,crate.global_position.z - 0.95),crate.global_position)
+		await bot.press()
+		check(shop.hand == "crate","player picked up crate in service lane")
+		await bot.stand(Vector3(2.65,0.87,1.25),bot.BOWL)
+		await bot.press()
+		check(s.bowl_stock == s.CRATE_PORTIONS,"service-lane crate poured into bowl")
+	# 4. Every active table (01-08) can be ordered, served, eaten and cleared.
+	for number in Layout.active_table_numbers():
+		var spec: Dictionary = Layout.TABLES[number]
+		var g = s._make_guest(s.next_uid)
+		s.next_uid += 1
+		g.number = s.next_ticket
+		s.next_ticket += 1
+		g.table = number
+		g.position = spec.seat
+		g.stage = Stage.GREETING
+		g.settle(spec.seat_yaw)
+		await bot.stand(spec.stand,spec.seat + Vector3(0,1.02,0))
+		await bot.press()
+		await bot.press()
+		check(g.stage == Stage.CARRY_NOTE,"table %02d order taken" % number)
+		await bot.stand(Vector3(-0.8,0.87,-1.25),s.ticket.global_position)
+		await bot.press()
+		check(g.stage == Stage.COOKING,"table %02d ticket clipped" % number)
+		shop.carried_served = false
+		shop._set_hand("meal")
+		await bot.serve(number)
+		check(shop.hand == "" and g.stage == Stage.EATING,"table %02d served" % number)
+		# Fast-forward meal finish so the table holds a dirty plate, then clear it.
+		g.eating_time = s.EAT_TIME
+		await bot.frames(3)
+		var table_dirty: Array = shop.table_dishes(number)
+		check(table_dirty.size() == 1 and table_dirty[0].get_meta("item") == "dirty","table %02d leaves dirty plate after meal" % number)
+		await bot.stand(spec.stand,table_dirty[0].global_position)
+		await bot.press()
+		check(shop.hand == "dirty" and s.table_free(number),"table %02d dirty plate cleared and table freed" % number)
+		shop._set_hand("")
+		# Clear guest so till doesn't pile up during table loop.
+		s.guests.erase(g)
+		g.queue_free()
+	# 5. Locked awning expansion tables (09-11) are excluded from seating and refuse meals.
+	for locked_no in [9, 10, 11]:
+		check(Layout.is_locked_table(locked_no) and not s.table_free(locked_no),"expansion table %02d is locked" % locked_no)
+		var lspec: Dictionary = Layout.TABLES[locked_no]
+		shop._set_hand("meal")
+		await bot.stand(lspec.stand,lspec.aim)
+		await bot.press()
+		check(shop.hand == "meal" and shop.notice.contains("扩建区"),"locked table %02d refuses meal with clear message" % locked_no)
+		shop._set_hand("")
+	# 6. Customers arrive from both main street and side street; when all 8 tables are dirty, queued guest waits & HUD asks to clear.
+	for number in Layout.active_table_numbers():
+		shop.spawn_dish(Layout.TABLES[number].pos + Vector3(0,0.445,0),"dirty",shop.next_dish_id)
+		shop.next_dish_id += 1
+	check(s.free_table() == 0,"no free table when all 8 active tables hold dirty plates")
+	s.spawned = 0
+	s._spawn()
+	var g_main = s.guests[-1]
+	s._spawn()
+	var g_side = s.guests[-1]
+	check(g_main.entry == "main" and g_main.position.z > Layout.MAIN_KERB_Z,"main-street guest spawns on main street")
+	check(g_side.entry == "side" and g_side.position.x > Layout.SIDE_KERB_X,"side-street guest spawns on side street")
+	for i in range(600):
+		if g_main.path.is_empty() and g_side.path.is_empty():
+			break
+		await bot.frames(1)
+	check(g_main.stage == Stage.QUEUE and g_side.stage == Stage.QUEUE and s.objective().contains("脏盘"),"both-street guests wait inside entrances when all tables are dirty and HUD prompts to clear")
