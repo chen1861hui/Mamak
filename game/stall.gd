@@ -1,0 +1,1171 @@
+extends Node3D
+
+const Art = preload("res://stall_art.gd")
+const Service = preload("res://service.gd")
+const Diner = preload("res://diner.gd")
+const READY := 4.0
+const BURN := 11.0
+const REACH := 3.2
+const FLIP_DURATION := 0.66
+const FLIP_SCOOP := 0.20
+const FLIP_LAND := 0.53
+const FLIP_TURNOVER := (FLIP_SCOOP + FLIP_LAND) / 2.0
+const GRILL_SURFACE := Vector3(0,0.505,0.06)
+const SAVE_VERSION := 1
+const AUTOSAVE_INTERVAL := 1.0
+const WALK_SPEED := 3.1
+const CRATE_WALK_SPEED := 2.3
+# Height of an item's collision centre above the surface it rests on.
+const ITEM_LIFT := {"crate":0.163}
+# Free worktop spots used when a saved shift resumes without the second station.
+const STASH_SPOTS := [Vector3(-1.62,1.003,-0.18),Vector3(-2.15,1.003,-0.22),Vector3(-1.62,1.003,0.30),
+	Vector3(1.62,1.003,-0.22),Vector3(2.15,1.003,-0.22),Vector3(2.62,1.003,-0.28)]
+var art := Art.new()
+var stations: Dictionary
+var tables := {}
+var player := CharacterBody3D.new()
+var cam := Camera3D.new()
+const PrepDough = preload("res://prep_dough.gd")
+var prep_ball: PrepDough:
+	get:
+		if _tag()=="dough":
+			return hit.collider.get_node("Item/Dough")
+		return null
+const ITEM_NAMES := {"":"空手","mix":"面料","raw":"生饼","plate":"空盘","meal":"一盘 roti kosong","cooked":"熟饼","crate":"面料箱"}
+var tips := ConfigFile.new()
+var tips_file := "user://kitchen-tips.cfg"
+var tip_key := ""
+var tip_left := 0.0
+var bread: Node3D
+var spatula: Node3D
+var flipping := false
+var flip_time := 0.0
+var flip_start: Transform3D
+var scoop_pose: Transform3D
+var carry_model: Node3D
+var ghost: Node3D
+const Worker = preload("res://shift_worker.gd")
+var local_worker := Worker.new()
+var actor := local_worker
+var network := preload("res://shift_network.gd").new()
+var next_dish_id := 1
+var flip_view: Node3D
+var hand: String:
+	get: return actor.hand
+	set(value): actor.hand = value
+var face := 0
+var heat := [0.0, 0.0]
+var ruined := false
+var portions := 0
+var delivered := 0
+var lost := 0
+var placing: bool:
+	get: return actor.placing
+	set(value): actor.placing = value
+var angle: float:
+	get: return actor.angle
+	set(value): actor.angle = value
+const CONTROLS_FILE := "user://controls.cfg"
+var gestures := false
+var drag_action := ""
+var drag := Vector2.ZERO
+var furthest_push := 0.0
+var dragged_dough: PrepDough
+var pending := ""
+var paused := false
+var hit: Dictionary:
+	get: return actor.hit
+	set(value): actor.hit = value
+var notice := ""
+var notice_time := 0.0
+var canvas := CanvasLayer.new()
+var status := Label.new()
+var prompt := Label.new()
+var meter := ProgressBar.new()
+var goal := Label.new()
+var overlay := ColorRect.new()
+var menu_text := Label.new()
+var service: Service
+var business := false
+var mirrored := false
+var save_file := "user://business-save.txt"
+var autosave_left := AUTOSAVE_INTERVAL
+var save_now := false
+var started := false
+var start := Button.new()
+var fresh := Button.new()
+var practice := Button.new()
+var summary_panel := PanelContainer.new()
+var summary_title := Label.new()
+var summary_text := Label.new()
+var next_day := Button.new()
+var summary_quit := Button.new()
+
+func _ready() -> void:
+	if OS.get_environment("MAMAK_SAVE") != "":
+		save_file = OS.get_environment("MAMAK_SAVE")
+	if tips_file!="" and FileAccess.file_exists(tips_file):
+		tips.load(tips_file)
+	stations = art.build(self)
+	for child in get_children():
+		if child is StaticBody3D and child.get_meta("tag","")=="table":
+			tables[int(child.get_meta("table_number"))] = child
+	add_child(player)
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.29
+	capsule.height = 1.72
+	var shape := CollisionShape3D.new()
+	shape.shape = capsule
+	player.add_child(shape)
+	player.position = Vector3(0,0.9,1.28)
+	player.add_child(cam)
+	local_worker.view = cam
+	network.name = "Coop"
+	add_child(network)
+	network.setup(self)
+	cam.position.y = 0.71
+	cam.rotation.x = -0.21
+	cam.fov = 72
+	cam.near = 0.035
+	spatula = art.spatula(self)
+	spatula.visible = false
+	_build_hud()
+	_pause(true)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		save_business()
+
+func _label(parent: Control, item: Label, size: int) -> void:
+	parent.add_child(item)
+	item.add_theme_font_size_override("font_size",size)
+	item.add_theme_color_override("font_color",Color("f7f3df"))
+	item.add_theme_color_override("font_shadow_color",Color("182426"))
+	item.add_theme_constant_override("shadow_offset_x",1)
+	item.add_theme_constant_override("shadow_offset_y",2)
+	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _build_hud() -> void:
+	add_child(canvas)
+	var ui := Control.new()
+	canvas.add_child(ui)
+	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label(ui,goal,22)
+	goal.position = Vector2(24,19)
+	_label(ui,status,18)
+	status.position = Vector2(25,53)
+	var dot := Label.new()
+	_label(ui,dot,20)
+	dot.text = "·"
+	dot.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	dot.position -= Vector2(3,13)
+	_label(ui,prompt,22)
+	prompt.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	prompt.offset_top = -100
+	prompt.offset_bottom = -50
+	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui.add_child(meter)
+	meter.anchor_left = 0.5
+	meter.anchor_right = 0.5
+	meter.anchor_top = 1.0
+	meter.anchor_bottom = 1.0
+	meter.offset_left = -150
+	meter.offset_right = 150
+	meter.offset_top = -48
+	meter.offset_bottom = -37
+	meter.show_percentage = false
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color("e5b552")
+	meter.add_theme_stylebox_override("fill",fill)
+	_build_summary(ui)
+	ui.add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.color = Color(0.02,0.075,0.067,0.87)
+	var center := CenterContainer.new()
+	overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var list := VBoxContainer.new()
+	center.add_child(list)
+	list.add_theme_constant_override("separation",14)
+	var title := Label.new()
+	_label(list,title,38)
+	title.text = "Kedai Mamak  /  开档"
+	_label(list,menu_text,20)
+	menu_text.text = "营业日：在后角电脑订面料，等 abang 送到门口，把箱子搬进来倒进面料碗。\n翻 BUKA 挂牌开门，接单、做 roti kosong、送桌，到 BAYAR 收款。\n营业中途退出会自动存档，下次从同一刻继续。\n\nWASD 移动　鼠标转头　E 交谈或操作\nF 自由摆放物品　R 旋转　左键确认　Esc 暂停\nT 预览一小时后的光线"
+	var mode := OptionButton.new()
+	list.add_child(mode)
+	mode.add_item("厨房操作　·　按键")
+	mode.add_item("厨房操作　·　鼠标手势")
+	var settings := ConfigFile.new()
+	if settings.load(CONTROLS_FILE)==OK:
+		gestures = settings.get_value("kitchen","gestures",false) == true
+	mode.select(int(gestures))
+	mode.item_selected.connect(func(index: int):
+		gestures = index == 1
+		settings.set_value("kitchen","gestures",gestures)
+		settings.save(CONTROLS_FILE))
+	list.add_child(start)
+	start.custom_minimum_size.y = 45
+	start.pressed.connect(_start_shift.bind(true))
+	list.add_child(fresh)
+	fresh.text = "放弃存档 · 重新从第一天开始"
+	fresh.pressed.connect(func():
+		discard_save()
+		network.close()
+		get_tree().reload_current_scene())
+	list.add_child(practice)
+	practice.text = "自由练习 · 铁板"
+	practice.pressed.connect(_start_shift.bind(false))
+	network.build_menu(list)
+	var again := Button.new()
+	list.add_child(again)
+	again.text = "存档并回到开档选择"
+	again.pressed.connect(func():
+		save_business()
+		network.close()
+		get_tree().reload_current_scene())
+	var quit := Button.new()
+	list.add_child(quit)
+	quit.text = "存档并退出"
+	quit.pressed.connect(quit_game)
+	_refresh_menu()
+
+func _build_summary(ui: Control) -> void:
+	ui.add_child(summary_panel)
+	summary_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	summary_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	summary_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var frame := StyleBoxFlat.new()
+	frame.bg_color = Color(0.05,0.11,0.10,0.93)
+	frame.set_corner_radius_all(6)
+	frame.set_content_margin_all(26)
+	summary_panel.add_theme_stylebox_override("panel",frame)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation",12)
+	summary_panel.add_child(column)
+	_label(column,summary_title,30)
+	_label(column,summary_text,19)
+	column.add_child(next_day)
+	next_day.custom_minimum_size.y = 42
+	next_day.pressed.connect(_summary_continue)
+	column.add_child(summary_quit)
+	summary_quit.text = "存档并退出"
+	summary_quit.pressed.connect(quit_game)
+	summary_panel.hide()
+
+func _refresh_menu() -> void:
+	var saved := read_save()
+	if started:
+		return
+	if saved.is_empty():
+		start.text = "第一天 · 从采购开始营业"
+		fresh.hide()
+	else:
+		var day_state: Dictionary = saved.service
+		start.text = "继续营业 · 第 %d 天 %s · 钱箱 RM %.2f" % [day_state.day,_clock_label(saved.clock),day_state.wallet/100.0]
+		fresh.show()
+	network.set_resume_hint(not saved.is_empty())
+
+func _clock_label(minutes: float) -> String:
+	return "%02d:%02d" % [floori(minutes/60.0),floori(minutes)%60]
+
+func _start_shift(with_order: bool) -> void:
+	if start.disabled:
+		return
+	if not started and with_order:
+		business = true
+		mirrored = network.is_guest()
+		service = Service.new()
+		add_child(service)
+		service.build(self,art,stations.grill)
+		art.daylight.rate = art.daylight.BUSINESS_MINUTES_PER_SECOND
+		var saved := {} if mirrored else read_save()
+		if saved.is_empty():
+			art.daylight.set_minutes(Service.OPEN_MINUTE)
+			player.position = Vector3(-2.7,0.9,-1.75)
+			player.rotation.y = 0.90
+			cam.rotation.x = -0.22
+			service.refresh()
+		else:
+			restore_state(saved)
+			if not network.active:
+				_stash_station_two()
+			announce("已读取存档 · 第 %d 天 %s · 钱箱 RM %.2f" % [service.day,art.daylight.clock_text(),service.wallet_sen/100.0])
+		save_now = true
+	elif not started:
+		player.position = Vector3(0,0.90,-1.45)
+		player.rotation.y = PI
+		show_bowl(6)
+	started = true
+	network.show_lobby(false)
+	start.text = "继续本局"
+	fresh.hide()
+	practice.hide()
+	_pause(false)
+
+func _summary_active() -> bool:
+	return service != null and (service.closed or service.bankrupt)
+
+func _pause(on: bool) -> void:
+	paused = on
+	overlay.visible = on
+	pending = ""
+	_end_drag()
+	if on:
+		save_business()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on or _summary_active() else Input.MOUSE_MODE_CAPTURED
+
+func quit_game() -> void:
+	save_business()
+	network.close()
+	get_tree().quit()
+
+func _input(event: InputEvent) -> void:
+	if not is_node_ready():
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			if placing:
+				_set_place(false)
+			elif started and not start.disabled:
+				_pause(not paused)
+			return
+		if paused:
+			if event.keycode == KEY_ENTER and not network.connecting and get_viewport().gui_get_focus_owner()==null:
+				_start_shift(true)
+			return
+		if _summary_active():
+			return
+		match event.keycode:
+			KEY_E:
+				var cooking := _cooking_action()
+				if cooking=="":
+					pending = "use"
+				elif not gestures:
+					pending = cooking
+			KEY_F: pending = "place"
+			KEY_Q: pending = "lift_dough"
+			KEY_R: angle += PI/12
+			KEY_T:
+				if not network.is_guest():
+					art.daylight.set_minutes(art.daylight.minutes + 60.0)
+	if paused or _summary_active():
+		return
+	if event is InputEventMouseMotion:
+		if drag_action != "":
+			drag += event.relative
+			furthest_push = maxf(furthest_push,-drag.y)
+			if drag_action=="knead" and is_instance_valid(dragged_dough) and dragged_dough.remaining<=0.0:
+				dragged_dough.pose(clampf(-drag.y/55.0,0.0,1.0))
+		else:
+			player.rotate_y(-event.relative.x*0.0024)
+			cam.rotation.x = clampf(cam.rotation.x-event.relative.y*0.0024,-1.4,1.3)
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			if placing:
+				pending = "use"
+			elif gestures:
+				drag_action = _cooking_action()
+				dragged_dough = prep_ball
+				drag = Vector2.ZERO
+				furthest_push = 0.0
+		elif drag_action != "":
+			if drag_action!=_cooking_action() or (drag_action!="flip" and dragged_dough!=prep_ball):
+				_end_drag()
+				return
+			if (drag_action=="knead" and furthest_push>=34 and drag.y+furthest_push>=24) or (drag_action=="stretch" and absf(drag.x)>48) or (drag_action=="flip" and drag.y < -40):
+				pending = drag_action
+			else:
+				_tell("动作幅度不足")
+			_end_drag()
+
+func _end_drag() -> void:
+	if drag_action=="knead" and is_instance_valid(dragged_dough):
+		dragged_dough.pose()
+	drag_action = ""
+	dragged_dough = null
+
+func _cooking_action() -> String:
+	if hand!="":
+		return ""
+	if prep_ball:
+		return "knead" if prep_ball.folds < PrepDough.FOLDS else "stretch"
+	if _tag()=="grill" and bread and not flipping and not ruined and minf(heat[0],heat[1])<READY:
+		return "flip"
+	return ""
+
+func _physics_process(dt: float) -> void:
+	if paused and not network.active:
+		return
+	network.tick(dt)
+	for dough in get_tree().get_nodes_in_group("working_dough"):
+		dough.advance(dt)
+	tip_left = maxf(0,tip_left-dt)
+	if service and not network.is_guest():
+		var was_over := _summary_active()
+		service.tick(dt)
+		if _summary_active() != was_over:
+			save_now = true
+	_autosave(dt)
+	if _summary_active():
+		_show_summary()
+		_update_hud()
+		prompt.text = notice if notice_time > 0.0 else ""
+		notice_time = maxf(0,notice_time-dt)
+		return
+	elif summary_panel.visible:
+		summary_panel.hide()
+		if not paused:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if not network.is_guest():
+		art.daylight.advance(dt)
+	var axis := Vector2.ZERO
+	if not paused:
+		axis = Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W))).normalized()
+	var direction := player.transform.basis*Vector3(axis.x,0,axis.y)
+	var speed := CRATE_WALK_SPEED if hand=="crate" else WALK_SPEED
+	player.velocity = Vector3(direction.x*speed,-2.3,direction.z*speed)
+	player.move_and_slide()
+	player.position.x = clampf(player.position.x,-7.8,7.8)
+	player.position.z = clampf(player.position.z,-2.7,8.8)
+	var query := PhysicsRayQueryParameters3D.create(cam.global_position,cam.global_position-cam.global_basis.z*REACH,1,[player.get_rid()])
+	hit = get_world_3d().direct_space_state.intersect_ray(query)
+	if network.is_guest() and pending!="" and pending!="place":
+		network.send_action(pending)
+		pending = ""
+	if flipping and not network.is_guest():
+		pending = ""
+		_animate_flip(dt)
+	elif bread and not ruined and not network.is_guest():
+		heat[face] += dt
+		ruined = heat[face] >= BURN
+		_color_bread()
+	if pending != "":
+		var action := pending
+		pending = ""
+		_act(action)
+	if ghost:
+		ghost.visible = _can_place(true)
+		if ghost.visible:
+			ghost.global_position = _drop_point(true)
+			ghost.rotation.y = angle
+	if not flipping:
+		spatula.visible = hand=="" and _tag()=="grill"
+		if spatula.visible:
+			spatula.global_transform = _spatula_rest()
+	notice_time = maxf(0,notice_time-dt)
+	_update_hud()
+
+func _autosave(dt: float) -> void:
+	if not business or mirrored:
+		return
+	autosave_left -= dt
+	if save_now or autosave_left <= 0.0:
+		save_business()
+
+func _act(action: String) -> void:
+	save_now = true
+	if action=="place":
+		if hand!="":
+			_set_place(not placing)
+		else:
+			_tell("手上没有物品")
+	elif action=="use":
+		_use()
+	elif prep_ball and hand=="":
+		if action=="lift_dough" and prep_ball.remaining<=0.0:
+			var folds := prep_ball.folds
+			hit.collider.remove_from_group("dishes")
+			hit.collider.queue_free()
+			_set_hand("mix",folds)
+		elif action=="knead":
+			prep_ball.knead()
+		elif action=="stretch" and prep_ball.folds==PrepDough.FOLDS and prep_ball.remaining<=0.0:
+			_stretch()
+	elif action=="flip" and _tag()=="grill" and bread and not ruined and hand=="" and not flipping:
+		_flip()
+
+func _tag() -> String:
+	return "" if hit.is_empty() or not is_instance_valid(hit.collider) or hit.collider.is_queued_for_deletion() else str(hit.collider.get_meta("tag",""))
+
+func _tell(message: String) -> void:
+	if actor != local_worker:
+		network.tell_guest(message)
+		return
+	notice = message
+	notice_time = 2.4
+
+func announce(message: String) -> void:
+	notice = message
+	notice_time = 3.2
+	network.tell_guest(message)
+
+func _dish(parent: Node3D, meal: bool, plated := true) -> Node3D:
+	var dish := Node3D.new()
+	dish.name = "Dish"
+	parent.add_child(dish)
+	if plated:
+		art.plate(dish)
+	if meal:
+		var food := art.roti(dish)
+		food.name = "Food"
+		food.position.y = 0.019 if plated else 0.0
+		food.get_child(0).material_override.set_shader_parameter("toast",1.0)
+	return dish
+
+func item_model(parent: Node3D, item: String, folds := 0) -> Node3D:
+	if item=="mix":
+		var holder := Node3D.new()
+		parent.add_child(holder)
+		var dough := PrepDough.new()
+		dough.folds = folds
+		dough.name = "Dough"
+		holder.add_child(dough)
+		return holder
+	if item=="raw":
+		return art.roti(parent)
+	if item=="crate":
+		return art.crate(parent)
+	return _dish(parent,item!="plate",item!="cooked")
+
+func _set_hand(item: String, folds := 0, stock := 0) -> void:
+	_set_place(false)
+	hand = item
+	actor.dough_folds = folds
+	actor.stock = stock if item=="crate" else 0
+	if actor != local_worker:
+		return
+	notice_time = 0.0
+	if carry_model:
+		carry_model.queue_free()
+		carry_model = null
+	if hand=="":
+		return
+	carry_model = item_model(cam,hand,folds)
+	carry_model.position = Vector3(0.24,-0.24,-0.55)
+	carry_model.rotation.x = 0.15
+	if hand=="crate":
+		carry_model.position = Vector3(0.0,-0.47,-0.62)
+		carry_model.rotation.x = 0.05
+	if hand=="raw":
+		carry_model.scale = Vector3(0.5,1.0,0.55)
+		var stretch := carry_model.create_tween().set_parallel(true)
+		stretch.tween_property(carry_model,"scale",Vector3.ONE,0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		stretch.tween_property(carry_model,"rotation:y",PI*0.85,0.32)
+
+func _set_place(on: bool) -> void:
+	placing = on
+	if actor != local_worker:
+		return
+	if ghost:
+		ghost.queue_free()
+		ghost = null
+	if carry_model:
+		carry_model.visible = not on
+	if on:
+		ghost = item_model(self,hand,actor.dough_folds)
+		ghost.visible = false
+
+func _drop_point(free: bool) -> Vector3:
+	var target: Node3D = hit.collider
+	var size: Vector3 = target.get_meta("size")
+	var p: Vector3 = target.to_local(hit.position)
+	p.y = size.y*0.5+0.003
+	if free or _tag() in ["counter","ground"]:
+		p.x = clampf(p.x,-size.x*0.5+0.25,size.x*0.5-0.25)
+		p.z = clampf(p.z,-size.z*0.5+0.25,size.z*0.5-0.25)
+	else:
+		p.x = -0.38 if p.x<0.0 else 0.38
+		p.z = 0.10
+	return target.to_global(p)
+
+func _can_place(free: bool) -> bool:
+	var tag := _tag()
+	if tag not in ["table","counter","ground"]:
+		return false
+	if tag=="ground" and hand!="crate":
+		return false
+	if (free or tag in ["counter","ground"]) and hit.normal.y < 0.8:
+		return false
+	if tag=="table" and hand in ["mix","raw","crate"]:
+		return false
+	var p := _drop_point(free)
+	for prop in get_tree().get_nodes_in_group("counter_props"):
+		var rel: Vector3 = prop.to_local(p)
+		var half: Vector3 = prop.get_meta("size") * 0.5
+		if Vector2(maxf(absf(rel.x)-half.x,0),maxf(absf(rel.z)-half.z,0)).length()<0.24:
+			return false
+	for dish in get_tree().get_nodes_in_group("dishes"):
+		var gap: float = 0.62 if hand=="crate" or dish.get_meta("item")=="crate" else 0.48
+		if Vector2(dish.global_position.x-p.x,dish.global_position.z-p.z).length()<gap and absf(dish.global_position.y-p.y)<0.6:
+			return false
+	return true
+
+func _place() -> void:
+	if not _can_place(placing):
+		_tell("这里放不下")
+		return
+	var meal := hand in ["meal","cooked"]
+	var table_number := int(hit.collider.get_meta("table_number",0)) if _tag()=="table" else 0
+	if service and meal and table_number and not carried_served:
+		if _waiting_table(table_number)==null:
+			_tell(service.refuse_meal_reason(table_number))
+			return
+	var at := _drop_point(placing)
+	var body := spawn_dish(at+Vector3.UP*ITEM_LIFT.get(hand,0.045),hand,next_dish_id,actor.dough_folds,actor.stock)
+	next_dish_id += 1
+	body.rotation.y = angle if placing else 0.0
+	if meal and table_number and not carried_served:
+		delivered += 1
+		carried_served = true
+		if service:
+			service.accept_meal(table_number,body)
+			_tell("%02d 桌已上餐" % table_number)
+		else:
+			_tell("已出餐")
+	body.set_meta("served",carried_served)
+	carried_served = false
+	_set_hand("")
+
+func _waiting_table(table_number: int):
+	for g in service.guests:
+		if g.table == table_number and g.stage == Diner.Stage.COOKING:
+			return g
+	return null
+
+func spawn_dish(pos: Vector3,item: String,id: int,folds := 0,stock := 0) -> StaticBody3D:
+	var size := Vector3(0.46,0.085,0.46)
+	if item=="mix":
+		size = Vector3(0.34,0.15,0.34)
+	elif item=="crate":
+		size = Vector3(0.50,0.32,0.38)
+	var body := art.surface(self,pos,size,"dough" if item=="mix" else "dish")
+	body.set_meta("id",id)
+	body.set_meta("item",item)
+	body.set_meta("stock",stock)
+	body.set_meta("served",false)
+	body.add_to_group("dishes")
+	var model := item_model(body,item,folds)
+	model.name = "Item"
+	model.position.y = -ITEM_LIFT.get(item,0.045)
+	if item=="mix":
+		model.get_node("Dough").add_to_group("working_dough")
+	return body
+
+func drop_crate(spot: Vector3, stock: int) -> void:
+	var body := spawn_dish(spot+Vector3.UP*ITEM_LIFT.crate,"crate",next_dish_id,0,stock)
+	body.rotation.y = 0.12*sin(spot.x*3.0+spot.z)
+	next_dish_id += 1
+	save_now = true
+
+func find_dish(id: int) -> StaticBody3D:
+	for d in get_tree().get_nodes_in_group("dishes"):
+		if int(d.get_meta("id"))==id:
+			return d
+	return null
+
+func finish_meal(id: int) -> void:
+	var dish := find_dish(id)
+	if not dish:
+		return
+	dish.set_meta("eating",false)
+	if dish.get_meta("item")=="meal":
+		dish.set_meta("item","plate")
+		dish.get_node("Item/Food").queue_free()
+	else:
+		dish.remove_from_group("dishes")
+		dish.queue_free()
+
+func table_dishes(number: int) -> Array:
+	var found := []
+	var table: Node3D = tables.get(number)
+	if not table:
+		return found
+	for d in get_tree().get_nodes_in_group("dishes"):
+		var rel: Vector3 = table.to_local(d.global_position)
+		if absf(rel.x)<=0.8 and absf(rel.z)<=0.55 and rel.y>0.0 and rel.y<0.7:
+			found.append(d)
+	return found
+
+func _workers() -> Array:
+	return [local_worker, network.remote_worker]
+
+func has_food_or_stock() -> bool:
+	if bread and not ruined:
+		return true
+	for w in _workers():
+		if w.hand in ["mix","raw","cooked","meal","crate"]:
+			return true
+	for d in get_tree().get_nodes_in_group("dishes"):
+		if d.get_meta("item") in ["mix","raw","cooked","meal","crate"] and not d.get_meta("eating",false):
+			return true
+	return false
+
+func crate_portions() -> int:
+	var total := 0
+	for w in _workers():
+		if w.hand=="crate":
+			total += w.stock
+	for d in get_tree().get_nodes_in_group("dishes"):
+		if d.get_meta("item")=="crate":
+			total += int(d.get_meta("stock"))
+	return total
+
+func leftover_food() -> int:
+	var count := 1 if bread and not ruined else 0
+	for w in _workers():
+		if w.hand in ["mix","raw","cooked","meal"]:
+			count += 1
+	for d in get_tree().get_nodes_in_group("dishes"):
+		if d.get_meta("item") in ["mix","raw","cooked","meal"] and not d.get_meta("eating",false):
+			count += 1
+	return count
+
+func show_bowl(stock: int) -> void:
+	for i in range(stations.bowl_balls.size()):
+		stations.bowl_balls[i].visible = i < stock
+
+var carried_served: bool:
+	get: return actor.carried_served
+	set(value): actor.carried_served = value
+
+func _stretch() -> void:
+	var body: Node = hit.collider
+	body.remove_from_group("dishes")
+	body.queue_free()
+	_set_hand("raw")
+
+func _flip() -> void:
+	flipping = true
+	flip_time = 0.0
+	spatula.visible = true
+	flip_view = actor.view
+	flip_start = _spatula_rest()
+	var approach := flip_view.global_position - bread.global_position
+	var heading := atan2(approach.x,approach.z) + 0.68
+	var basis := Basis(Vector3.UP,heading)
+	scoop_pose = Transform3D(basis,bread.global_position + basis.z*0.032)
+
+func _spatula_rest() -> Transform3D:
+	var view: Node3D = flip_view if flipping and is_instance_valid(flip_view) else cam
+	var pose := view.global_transform
+	pose.origin = view.to_global(Vector3(0.19,-0.16,-0.73))
+	pose.basis = pose.basis * Basis(Vector3.UP,0.55) * Basis(Vector3.RIGHT,0.22)
+	return pose
+
+func _animate_flip(dt: float) -> void:
+	var previous := flip_time
+	flip_time = minf(flip_time + dt, FLIP_DURATION)
+	# Slide under the near edge, lift together, then let the bread turn in the air.
+	if flip_time < FLIP_SCOOP:
+		var slide := smoothstep(0.0,FLIP_SCOOP,flip_time)
+		spatula.global_transform = flip_start.interpolate_with(scoop_pose,slide)
+	elif flip_time <= FLIP_LAND:
+		var flight := inverse_lerp(FLIP_SCOOP,FLIP_LAND,flip_time)
+		var arc := sin(PI*flight)
+		bread.rotation.x = PI*flight
+		bread.position.y = GRILL_SURFACE.y + 0.25*arc + 0.014*(1.0-cos(PI*flight))
+		spatula.global_transform = scoop_pose
+		spatula.position += (Vector3.UP*0.105 + scoop_pose.basis.z*0.13)*arc
+		spatula.rotate_object_local(Vector3.RIGHT,0.40*arc)
+	else:
+		bread.position = GRILL_SURFACE
+		bread.rotation.x = 0
+		var withdraw := smoothstep(FLIP_LAND,FLIP_DURATION,flip_time)
+		spatula.global_transform = scoop_pose.interpolate_with(_spatula_rest(),withdraw)
+	if previous < FLIP_TURNOVER and flip_time >= FLIP_TURNOVER:
+		face = 1-face
+		_color_bread()
+	if flip_time >= FLIP_DURATION:
+		flipping = false
+
+func _color_bread() -> void:
+	var crust: ShaderMaterial = bread.get_child(0).material_override
+	crust.set_shader_parameter("toast",clampf(heat[1-face]/READY,0,1))
+	crust.set_shader_parameter("char_amount",1.0 if ruined else 0.0)
+
+func _clear_grill() -> void:
+	bread.queue_free()
+	bread = null
+	heat = [0.0,0.0]
+	ruined = false
+	face = 0
+	flipping = false
+
+func _tutorial(action: String) -> String:
+	if action=="" or paused:
+		tip_key = ""
+		return ""
+	var key := action if action=="placement" else action + ("_mouse" if gestures else "_key")
+	if key!=tip_key:
+		tip_key = key
+		tip_left = 0.0
+		if not tips.has_section_key("shown",key):
+			tips.set_value("shown",key,true)
+			if tips_file!="":
+				tips.save(tips_file)
+			tip_left = 4.0
+	if tip_left<=0.0:
+		return ""
+	match action:
+		"knead": return "按住左键向上推、拉回再松手，揉面三次。" if gestures else "按 E 推压回折。等面团回弹后继续，共三次。"
+		"stretch": return "按住左键横划，把揉好的面团甩开。" if gestures else "再按一次 E，把揉好的面团甩开。"
+		"flip": return "按住左键向上划，翻到另一面。" if gestures else "按 E 翻面，煎到两面金黄。"
+		"placement": return "瞄准空位，R 旋转，左键放下，F 取消。"
+	return ""
+
+func _use() -> void:
+	if placing:
+		_place()
+		return
+	match _tag():
+		"guest":
+			if service:
+				_tell(service.take_order(service.guest_by_uid(int(hit.collider.get_meta("guest")))))
+		"ticket":
+			if service:
+				_tell(service.read_ticket())
+		"till":
+			if service:
+				_tell(service.collect(actor.view.global_position))
+		"computer":
+			if service and hand=="":
+				_tell(service.buy_crate())
+		"sign":
+			if service:
+				var message := service.toggle_sign()
+				if message!="":
+					announce(message)
+		"bowl":
+			if hand=="crate" and service:
+				var message := service.pour_crate(actor.stock)
+				_set_hand("")
+				_tell(message)
+			elif hand=="":
+				if service and not service.take_portion():
+					_tell("面料碗空了。到厨房后角电脑订货，或把门口的面料箱搬来倒入。")
+					return
+				portions += 1
+				_set_hand("mix")
+		"counter", "ground":
+			if hand!="":
+				_place()
+		"grill":
+			if not bread and hand=="raw":
+				bread = art.roti(stations.grill)
+				bread.position = GRILL_SURFACE
+				_set_hand("")
+			elif ruined:
+				lost += 1
+				_clear_grill()
+				_tell("焦饼已丢弃。铁板可以继续使用。")
+			elif bread and hand in ["","plate"]:
+				if minf(heat[0],heat[1])>=READY:
+					_clear_grill()
+					carried_served = false
+					_set_hand("meal" if hand=="plate" else "cooked")
+					_tell("")
+				elif hand=="plate":
+					_tell("饼还没熟")
+			else:
+				_tell("需要生饼")
+		"stack":
+			if hand=="":
+				carried_served = false
+				_set_hand("plate")
+			elif hand=="plate":
+				_set_hand("")
+			elif hand=="cooked":
+				_set_hand("meal")
+		"table":
+			if hand in ["plate","meal","cooked"]:
+				_place()
+			elif hand=="" and service:
+				var g = service.guest_at_table(int(hit.collider.get_meta("table_number")))
+				if g:
+					_tell(service.take_order(g))
+		"dish":
+			if hand in ["","cooked","plate"]:
+				var body: StaticBody3D = hit.collider
+				if body.is_queued_for_deletion():
+					return
+				if body.get_meta("eating",false):
+					_tell("客人正在用餐。")
+					return
+				var item: String = body.get_meta("item")
+				if hand=="cooked" and item=="plate":
+					_set_hand("meal")
+				elif hand=="plate" and item=="cooked":
+					carried_served = body.get_meta("served")
+					_set_hand("meal")
+				elif hand=="":
+					carried_served = body.get_meta("served")
+					_set_hand(item,0,int(body.get_meta("stock")))
+				else:
+					return
+				body.remove_from_group("dishes")
+				body.queue_free()
+
+func _update_hud() -> void:
+	goal.text = "%s　·　Roti kosong　｜　已上桌 %d" % [art.daylight.clock_text(),delivered]
+	status.text = "%s　·　已用面团 %d　·　报废 %d" % ["锅铲" if spatula.visible else ITEM_NAMES[hand],portions,lost]
+	if service:
+		goal.text = "%s　·　第 %d 天　·　%s　｜　钱箱 RM %.2f" % [art.daylight.clock_text(),service.day,service.objective(),service.wallet_sen/100.0]
+		status.text = "%s　·　面料碗 %d 份　·　已用面团 %d　·　报废 %d" % ["锅铲" if spatula.visible else ITEM_NAMES[hand],service.bowl_stock,portions,lost]
+		if hand=="crate":
+			status.text = "面料箱 %d 份　·　面料碗 %d 份　·　已用面团 %d　·　报废 %d" % [actor.stock,service.bowl_stock,portions,lost]
+	var action := ""
+	match _tag():
+		"guest": action = "E 与客人交谈"
+		"ticket": action = "E 夹上纸单" if service and service.notes_to_clip() else "E 查看纸单"
+		"till": action = service.till_prompt(cam.global_position) if service else ""
+		"computer": action = service.computer_prompt() if service and hand=="" else ""
+		"sign":
+			if service:
+				action = "E 翻到 TUTUP · 停止接新客" if service.open else "E 翻到 BUKA · 开门迎客"
+		"bowl":
+			if hand=="crate":
+				action = "E 倒入面料（%d 份）" % actor.stock
+			elif hand=="":
+				if not service:
+					action = "E 取面料"
+				elif service.bowl_stock>0:
+					action = "E 取面料 · 碗里 %d 份" % service.bowl_stock
+				else:
+					action = "面料碗空了 · 去后角电脑订货"
+		"counter": action = "E 放下" if hand!="" else ""
+		"ground": action = "E 放下面料箱" if hand=="crate" else ""
+		"dough":
+			if prep_ball:
+				action = "揉面 %d / %d" % [prep_ball.folds,PrepDough.FOLDS] if prep_ball.folds<PrepDough.FOLDS else "甩饼"
+				if hand=="":
+					action += "　·　Q 拿起"
+		"stack":
+			action = {"":"E 拿盘","plate":"E 还盘","cooked":"E 装盘"}.get(hand,"")
+		"dish":
+			var target: Node = hit.collider
+			var item: String = target.get_meta("item")
+			if target.get_meta("eating",false):
+				action = "用餐中"
+			elif hand=="" and item=="crate":
+				action = "E 搬起面料箱（%d 份）" % int(target.get_meta("stock"))
+			elif hand=="":
+				action = "E 拿起" + ITEM_NAMES[item]
+			elif (hand=="cooked" and item=="plate") or (hand=="plate" and item=="cooked"):
+				action = "E 装盘"
+		"table": action = "E 放下" if hand in ["plate","meal","cooked"] else ""
+		"grill":
+			if not bread:
+				action = "E 下锅" if hand=="raw" else ""
+			elif hand=="plate":
+				action = "E 装盘" if minf(heat[0],heat[1])>=READY else "饼还没熟"
+	if bread:
+		var percent := int(clampf(heat[face]/READY,0,1)*100)
+		var other := int(clampf(heat[1-face]/READY,0,1)*100)
+		status.text += "　｜　铁板：%s" % ("烧焦了 · E 清除" if ruined else "受热面 %d%%　另一面 %d%%" % [percent,other])
+		if not ruined and hand=="" and _tag()=="grill":
+			action = "两面已熟　·　E 直接拿饼" if minf(heat[0],heat[1])>=READY else "翻面"
+		if ruined and _tag()=="grill":
+			action = "E 清除焦饼"
+	meter.visible = bread!=null
+	meter.value = 0 if not bread else clampf(heat[face]/READY*100,0,100)
+	if placing:
+		action = "自由摆放"
+	if network.active:
+		status.text += "　·　%s" % ("二号工位" if network.is_guest() else "房主 · 店员在线" if network.remote_id else "房主 · 等待店员")
+	if notice_time>0 and notice!="":
+		prompt.text = notice
+	else:
+		var tutorial := _tutorial("placement" if placing else _cooking_action())
+		prompt.text = tutorial if tutorial!="" else action
+
+# ---- closing count ----
+
+func _show_summary() -> void:
+	if paused:
+		summary_panel.hide()
+		return
+	var s: Dictionary = service.summary
+	if s.is_empty():
+		return
+	if service.bankrupt:
+		summary_title.text = "经营结束"
+		summary_text.text = "没有可卖的餐点、原料和待收款，钱箱 RM %.2f 也不够再订一箱面料（RM %.2f）。\n这家店只能关门了。\n\n第 %d 天 · 服务 %d 位 · 营业额 RM %.2f · 采购 RM %.2f · 报废 %d 份" % [
+			s.wallet/100.0,Service.CRATE_PRICE_SEN/100.0,s.day,s.served,s.revenue/100.0,s.spend/100.0,s.lost]
+		next_day.text = "放弃存档 · 重新开第一天" if not mirrored else "等待房主重新开店"
+	else:
+		summary_title.text = "第 %d 天收档" % s.day
+		var lines := PackedStringArray()
+		lines.append("服务客人 %d 位　·　营业额 RM %.2f" % [s.served,s.revenue/100.0])
+		lines.append("采购支出 RM %.2f　·　当日净额 RM %.2f" % [s.spend/100.0,(s.revenue-s.spend)/100.0])
+		lines.append("钱箱 RM %.2f" % (s.wallet/100.0))
+		lines.append("")
+		lines.append("面料：碗里 %d 份　·　箱内 %d 份　·　在途 %d 箱" % [s.bowl,s.crate_portions,s.transit])
+		lines.append("报废 %d 份　·　台面剩余食物 %d 件　·　桌上待收餐具 %d 个" % [s.lost,s.leftovers,s.dirty])
+		lines.append("冷藏检查：面料和 roti 可常温存放，今天无需收入冰箱。")
+		summary_text.text = "\n".join(lines)
+		next_day.text = "开第 %d 天 · 16:30 备料" % (s.day+1) if not mirrored else "等待房主开第 %d 天" % (s.day+1)
+	next_day.disabled = mirrored
+	if not summary_panel.visible:
+		summary_panel.show()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _summary_continue() -> void:
+	if mirrored or not service:
+		return
+	if service.bankrupt:
+		discard_save()
+		network.close()
+		get_tree().reload_current_scene()
+		return
+	service.start_next_day()
+	summary_panel.hide()
+	save_business()
+	if not paused:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	announce("第 %d 天开档 · 先看看面料够不够，再翻 BUKA 开门。" % service.day)
+
+# ---- the host's business save ----
+
+func _worker_state(w) -> Dictionary:
+	return {"hand":w.hand,"folds":w.dough_folds,"stock":w.stock,"served":w.carried_served}
+
+func dish_state(d: Node3D) -> Dictionary:
+	var dough = d.get_node_or_null("Item/Dough")
+	return {"id":int(d.get_meta("id")),"pos":d.position,"yaw":d.rotation.y,"item":d.get_meta("item"),
+		"served":d.get_meta("served",false),"eating":d.get_meta("eating",false),"stock":int(d.get_meta("stock",0)),
+		"folds":dough.folds if dough else 0,"remaining":dough.remaining if dough else 0.0}
+
+func capture_state() -> Dictionary:
+	var dishes := []
+	for d in get_tree().get_nodes_in_group("dishes"):
+		dishes.append(dish_state(d))
+	# A stroke caught mid-air lands on the face it was turning to.
+	var settled_face := face
+	if flipping and flip_time < FLIP_TURNOVER:
+		settled_face = 1-face
+	return {"version":SAVE_VERSION,"clock":art.daylight.minutes,
+		"player":{"pos":player.position,"yaw":player.rotation.y,"pitch":cam.rotation.x},
+		"workers":[_worker_state(local_worker),_worker_state(network.remote_worker)],
+		"next_id":next_dish_id,"portions":portions,"lost":lost,"delivered":delivered,"dishes":dishes,
+		"grill":{"bread":bread!=null,"heat":heat.duplicate(),"face":settled_face,"ruined":ruined},
+		"service":service.capture() if service else {}}
+
+func apply_shared(state: Dictionary, animate_dt := 0.0) -> void:
+	art.daylight.set_minutes(state.clock)
+	next_dish_id = state.next_id
+	portions = state.portions
+	lost = state.lost
+	delivered = state.delivered
+	sync_dishes(state.dishes)
+	var pan: Dictionary = state.grill
+	if pan.bread and not bread:
+		bread = art.roti(stations.grill)
+		bread.position = GRILL_SURFACE
+	elif not pan.bread and bread:
+		_clear_grill()
+	heat = pan.heat.duplicate()
+	ruined = pan.ruined
+	if bread:
+		_color_bread()
+	if service and not state.service.is_empty():
+		service.apply(state.service,animate_dt)
+
+func restore_state(state: Dictionary) -> void:
+	apply_shared(state)
+	face = state.grill.face
+	if bread:
+		bread.position = GRILL_SURFACE
+		bread.rotation = Vector3.ZERO
+		_color_bread()
+	player.position = state.player.pos
+	player.rotation.y = state.player.yaw
+	cam.rotation.x = state.player.pitch
+	var mine: Dictionary = state.workers[0]
+	actor = local_worker
+	_set_hand(mine.hand,mine.folds,mine.stock)
+	local_worker.carried_served = mine.served
+	var theirs: Dictionary = state.workers[1]
+	var other = network.remote_worker
+	other.hand = theirs.hand
+	other.dough_folds = theirs.folds
+	other.stock = theirs.stock
+	other.carried_served = theirs.served
+
+func sync_dishes(states: Array) -> void:
+	var wanted := {}
+	for s in states:
+		wanted[int(s.id)] = s
+	var existing := {}
+	for d in get_tree().get_nodes_in_group("dishes"):
+		var id := int(d.get_meta("id"))
+		if wanted.has(id) and d.get_meta("item")==wanted[id].item:
+			existing[id] = d
+		else:
+			d.remove_from_group("dishes")
+			d.queue_free()
+	for id in wanted:
+		var s: Dictionary = wanted[id]
+		var d: StaticBody3D = existing.get(id)
+		if not d:
+			d = spawn_dish(s.pos,s.item,id,s.folds,s.stock)
+		d.position = s.pos
+		d.rotation.y = s.yaw
+		d.set_meta("served",s.served)
+		d.set_meta("eating",s.eating)
+		d.set_meta("stock",s.stock)
+		if s.item=="mix":
+			var dough = d.get_node("Item/Dough")
+			dough.folds = s.folds
+			dough.remaining = s.remaining
+			if dragged_dough!=dough or dough.remaining>0.0:
+				dough.pose()
+
+func _stash_station_two() -> void:
+	var w = network.remote_worker
+	if w.hand=="":
+		return
+	for spot in STASH_SPOTS:
+		var clear := true
+		for d in get_tree().get_nodes_in_group("dishes"):
+			if Vector2(d.global_position.x-spot.x,d.global_position.z-spot.z).length()<0.5:
+				clear = false
+		if clear:
+			var body := spawn_dish(spot+Vector3.UP*ITEM_LIFT.get(w.hand,0.045),w.hand,next_dish_id,w.dough_folds,w.stock)
+			body.set_meta("served",w.carried_served)
+			next_dish_id += 1
+			announce("二号工位手上的%s已放回工作台。" % ITEM_NAMES[w.hand])
+			w.hand = ""
+			w.dough_folds = 0
+			w.stock = 0
+			w.carried_served = false
+			return
+
+func save_business() -> void:
+	if not business or mirrored or not service or save_file=="":
+		return
+	save_now = false
+	autosave_left = AUTOSAVE_INTERVAL
+	var path := ProjectSettings.globalize_path(save_file)
+	var temp := path + ".tmp"
+	var file := FileAccess.open(temp,FileAccess.WRITE)
+	if not file:
+		push_warning("Could not write business save %s" % temp)
+		return
+	file.store_string(var_to_str(capture_state()))
+	file.close()
+	if DirAccess.rename_absolute(temp,path) != OK:
+		push_warning("Could not replace business save %s" % path)
+
+func read_save() -> Dictionary:
+	if save_file=="" or not FileAccess.file_exists(save_file):
+		return {}
+	var data = str_to_var(FileAccess.get_file_as_string(save_file))
+	if data is Dictionary and data.get("version",0)==SAVE_VERSION and data.has("service") and not data.service.is_empty():
+		return data
+	return {}
+
+func discard_save() -> void:
+	if save_file!="" and FileAccess.file_exists(save_file):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_file))

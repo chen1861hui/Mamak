@@ -1,0 +1,85 @@
+# Full regression: practice bench, order variants, business day, kill-and-resume
+# matrix, limits and the two-process co-op day with a host restart.
+#   powershell -File qa\regress.ps1 -Godot <console exe> [-Pack build\KedaiMamak.pck] [-Log build\regress.log]
+param(
+	[string]$Godot = "$env:TEMP\mamak-godot-4.7.2\Godot_v4.7.2-stable_win64_console.exe",
+	[string]$Pack = "",
+	[string]$Log = ""
+)
+$ErrorActionPreference = "Continue"
+# Godot prints UTF-8; read it as such so Chinese text survives into the log.
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+$source = if ($Pack -ne "") { @("--main-pack", (Resolve-Path $Pack).Path) } else { @("--path", "game") }
+$work = Join-Path $env:TEMP ("mamak-regress-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force $work | Out-Null
+$summary = New-Object System.Collections.Generic.List[string]
+$bad = 0
+
+function Run-Case([string]$name, [string]$script, [string[]]$extra, [hashtable]$envs, [switch]$expectExit) {
+	foreach ($k in $envs.Keys) { Set-Item "env:$k" $envs[$k] }
+	$out = & $Godot --headless @source --fixed-fps 60 --script "$root\qa\$script" -- @extra 2>&1 | ForEach-Object { "$_" }
+	$code = $LASTEXITCODE
+	foreach ($k in $envs.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
+	$pass = ($out | Where-Object { $_ -like "PASS:*" }).Count
+	$fails = $out | Where-Object { $_ -like "FAIL:*" -or $_ -like "SCRIPT ERROR*" }
+	$line = "{0,-34} pass {1,3}  fail {2}" -f $name, $pass, $fails.Count
+	$script:summary.Add($line)
+	Write-Host $line
+	foreach ($f in $fails) { Write-Host "    $f"; $script:summary.Add("    $f") }
+	if ($fails.Count -gt 0 -or $pass -eq 0) { $script:bad++ }
+	return $out
+}
+
+$tips = Join-Path $work "tips.cfg"
+foreach ($variant in @(@(), @("--order"), @("--order","--bare"), @("--order","--plate-later"))) {
+	$save = Join-Path $work ("bench-" + [guid]::NewGuid().ToString("N") + ".txt")
+	Run-Case ("bench " + ($variant -join " ")) "stall_smoke.gd" $variant @{MAMAK_SAVE=$save; MAMAK_QA_TIPS=""} | Out-Null
+}
+$dir = Join-Path $work "day"; New-Item -ItemType Directory -Force $dir | Out-Null
+Run-Case "business day 1 + day 2" "business_smoke.gd" @("--day") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
+$dir = Join-Path $work "limits"; New-Item -ItemType Directory -Force $dir | Out-Null
+Run-Case "cash / transit / bankruptcy" "business_smoke.gd" @("--limits") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
+$matrix = @("knead","one_side","await_pay","paid","transit","unloading","apron","stocked") | ForEach-Object { @{cp=$_; crash=$false} }
+$matrix += @("knead","one_side","await_pay","paid","transit") | ForEach-Object { @{cp=$_; crash=$true} }
+foreach ($m in $matrix) {
+	$tag = $m.cp + $(if ($m.crash) { "-kill" } else { "" })
+	$dir = Join-Path $work $tag; New-Item -ItemType Directory -Force $dir | Out-Null
+	$envs = @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir}
+	$flag = if ($m.crash) { @("--crash") } else { @() }
+	Run-Case ("quit at " + $tag) "business_smoke.gd" (@("--stop=" + $m.cp) + $flag) $envs | Out-Null
+	Run-Case ("  reopen " + $tag) "business_smoke.gd" (@("--resume=" + $m.cp) + $flag) $envs | Out-Null
+}
+
+# Two real processes over ENet in real time; the host quits and relaunches mid-day.
+$coop = Join-Path $work "coop"; New-Item -ItemType Directory -Force $coop | Out-Null
+$env:MAMAK_COOP_QA = $coop
+$env:MAMAK_SAVE = "$coop\host-save.txt"
+# Start-Process joins arguments verbatim, so paths with spaces need quotes.
+function Quote([string[]]$list) { $list | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } } }
+$args1 = @("--headless") + $source + @("--script", "$root\qa\coop_smoke.gd", "--", "--host", "--phase=1")
+$argsG = @("--headless") + $source + @("--script", "$root\qa\coop_smoke.gd", "--", "--guest")
+$args2 = @("--headless") + $source + @("--script", "$root\qa\coop_smoke.gd", "--", "--host", "--phase=2")
+$h1 = Start-Process $Godot -ArgumentList (Quote $args1) -RedirectStandardOutput "$coop\host1.log" -RedirectStandardError "$coop\host1.err" -NoNewWindow -PassThru
+$gp = Start-Process $Godot -ArgumentList (Quote $argsG) -RedirectStandardOutput "$coop\guest.log" -RedirectStandardError "$coop\guest.err" -NoNewWindow -PassThru
+$h1.WaitForExit()
+$h2 = Start-Process $Godot -ArgumentList (Quote $args2) -RedirectStandardOutput "$coop\host2.log" -RedirectStandardError "$coop\host2.err" -NoNewWindow -PassThru
+$h2.WaitForExit()
+$gp.WaitForExit()
+Remove-Item env:MAMAK_COOP_QA, env:MAMAK_SAVE -ErrorAction SilentlyContinue
+foreach ($part in @("host1","guest","host2")) {
+	$text = @(Get-Content -Encoding UTF8 "$coop\$part.log") + @(Get-Content -Encoding UTF8 "$coop\$part.err")
+	$pass = ($text | Where-Object { $_ -like "PASS:*" }).Count
+	$fails = $text | Where-Object { $_ -like "FAIL:*" -or $_ -like "SCRIPT ERROR*" }
+	$line = "{0,-34} pass {1,3}  fail {2}" -f ("co-op " + $part), $pass, $fails.Count
+	$summary.Add($line); Write-Host $line
+	foreach ($f in $fails) { Write-Host "    $f"; $summary.Add("    $f") }
+	foreach ($note in ($text | Where-Object { $_ -like "host*" })) { $summary.Add("    $note") }
+	if ($fails.Count -gt 0 -or $pass -eq 0) { $bad++ }
+}
+
+$summary.Add($(if ($bad -eq 0) { "ALL GREEN" } else { "$bad case(s) failed" }))
+if ($Log -ne "") { $summary | Set-Content -Encoding utf8 $Log }
+Write-Host ($summary[-1])
+exit $bad

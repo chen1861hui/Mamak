@@ -1,0 +1,280 @@
+extends RefCounted
+
+# Plays a business day through the same inputs a player uses: stand somewhere,
+# look at something, press E (or Q). Roles split the work the way two friends
+# would: "front" buys, carries, opens, takes orders, runs plates and collects;
+# "kitchen" kneads, grills and leaves cooked roti on the pass; "all" does both.
+const Stage = preload("res://diner.gd").Stage
+const PASS_SPOTS := [Vector3(-1.72,1.0,-0.13), Vector3(-1.30,1.0,0.22), Vector3(-2.10,1.0,0.25)]
+const PREP_SPOTS := [Vector3(2.1,1.0,-0.13), Vector3(1.55,1.0,-0.13), Vector3(1.55,1.0,0.30)]
+const BOWL := Vector3(2.65,1.12,0.26)
+const STACK := Vector3(-2.55,1.08,0.24)
+const TABLE_X := {1:-2.15, 2:2.15}
+# The cashier's corner: clear of the till queue, in reach of the door sign.
+const SIGN_STAND := Vector3(-4.72,0.87,4.6)
+var tree: SceneTree
+var shop
+var role := "all"
+var networked := false
+var actions := 0
+var trace := PackedStringArray()
+
+func _init(scene_tree: SceneTree, scene, play_role := "all", over_network := false) -> void:
+	tree = scene_tree
+	shop = scene
+	role = play_role
+	networked = over_network
+
+func frames(count: int) -> void:
+	for i in range(count):
+		await tree.physics_frame
+
+func stand(pos: Vector3, look: Vector3) -> void:
+	shop.player.position = pos
+	shop.player.velocity = Vector3.ZERO
+	shop.cam.look_at(look)
+	await frames(2)
+
+func press(code := KEY_E) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	shop._input(event)
+	actions += 1
+	# A guest's action makes a round trip through the host before it shows up.
+	await frames(14 if networked else 2)
+
+func _do(label: String) -> String:
+	if trace.size() > 400:
+		trace.remove_at(0)
+	trace.append("%s %s" % [shop.art.daylight.clock_text(),label])
+	return label
+
+func dishes(item := "") -> Array:
+	var found := []
+	for d in tree.get_nodes_in_group("dishes"):
+		if item=="" or d.get_meta("item")==item:
+			found.append(d)
+	return found
+
+func free_spot(spots: Array) -> Vector3:
+	for spot in spots:
+		var clear := true
+		for d in dishes():
+			if Vector2(d.global_position.x-spot.x,d.global_position.z-spot.z).length() < 0.52 and d.global_position.y > 0.6:
+				clear = false
+		if clear:
+			return spot
+	return Vector3.INF
+
+func guests_in(stages: Array) -> Array:
+	return shop.service.guests.filter(func(g): return g.stage in stages)
+
+func pipeline() -> int:
+	# Portions already on their way to a plate.
+	var count: int = dishes("mix").size() + dishes("raw").size()
+	for d in dishes("cooked") + dishes("meal"):
+		if not d.get_meta("eating",false) and not d.get_meta("served",false):
+			count += 1
+	if shop.bread and not shop.ruined:
+		count += 1
+	for w in [shop.local_worker, shop.network.remote_worker]:
+		if w.hand in ["mix","raw","cooked","meal"]:
+			count += 1
+	return count
+
+func food_needed() -> int:
+	return guests_in([Stage.GREETING,Stage.HEARD,Stage.CARRY_NOTE,Stage.COOKING]).size() - pipeline()
+
+func portions_on_hand() -> int:
+	return shop.service.bowl_stock + shop.crate_portions() + shop.service.delivery.in_transit()*shop.Service.CRATE_PORTIONS
+
+func guests_still_to_feed() -> int:
+	var s = shop.service
+	var coming: int = maxi(0,s.target_guests - s.spawned) if s.day==1 else 2
+	return coming + guests_in([Stage.QUEUE,Stage.ARRIVING,Stage.GREETING,Stage.HEARD,Stage.CARRY_NOTE,Stage.COOKING]).size()
+
+func front() -> bool:
+	return role in ["all","front"]
+
+func kitchen() -> bool:
+	return role in ["all","kitchen"]
+
+# One decision. Returns what it did, or "" when there is nothing to do yet.
+func step() -> String:
+	var s = shop.service
+	if s.closed or s.bankrupt:
+		return ""
+	match shop.hand:
+		"crate":
+			await stand(Vector3(2.65,0.87,1.25),BOWL)
+			await press()
+			return _do("pour crate")
+		"mix":
+			var spot := free_spot(PREP_SPOTS)
+			await stand(Vector3(spot.x-0.35,0.87,-1.55),spot)
+			await press()
+			return _do("dough on worktop")
+		"raw":
+			if not shop.bread:
+				await stand(Vector3(0,0.87,-1.5),Vector3(0,1,-0.1))
+				await press()
+				return _do("raw onto griddle")
+			var rest := free_spot(PREP_SPOTS)
+			await stand(Vector3(rest.x-0.35,0.87,-1.55),rest)
+			await press()
+			return _do("raw rests on worktop")
+		"cooked", "meal":
+			var waiting := guests_in([Stage.COOKING])
+			if front() and not waiting.is_empty():
+				return await serve(waiting[0].table)
+			var pass_spot := free_spot(PASS_SPOTS)
+			await stand(Vector3(pass_spot.x+0.2,0.87,-1.55),pass_spot)
+			await press()
+			return _do("cooked roti on the pass")
+		"plate":
+			if kitchen() and shop.bread and not shop.ruined and minf(shop.heat[0],shop.heat[1]) >= shop.READY:
+				await stand(Vector3(0,0.87,-1.5),Vector3(0,1,-0.1))
+				await press()
+				return _do("plate roti at griddle")
+			var loose := pass_roti()
+			if front() and loose:
+				await stand(Vector3(loose.global_position.x,0.87,1.2),loose.global_position)
+				await press()
+				return _do("plate roti on the pass")
+			await stand(Vector3(-1.5,0.87,-1.55),STACK)
+			await press()
+			return _do("plate back on stack")
+	if front():
+		var done := await front_step()
+		if done != "":
+			return done
+	if kitchen():
+		return await kitchen_step()
+	return ""
+
+func front_step() -> String:
+	var s = shop.service
+	for g in guests_in([Stage.PAYMENT]):
+		if g.position.is_equal_approx(s.TILL_SPOT):
+			await stand(Vector3(-4.72,0.87,4.5),s.till.to_global(Vector3(0,0.79,0)))
+			await press()
+			return _do("collect #%03d" % g.number)
+	for g in guests_in([Stage.GREETING,Stage.HEARD]):
+		var seat: Vector3 = s.SEATS[g.table][0]
+		await stand(Vector3(seat.x,0.87,1.22),Vector3(seat.x,0.99,seat.z))
+		await press()
+		return _do("order from table %d" % g.table)
+	if not guests_in([Stage.CARRY_NOTE]).is_empty():
+		await stand(Vector3(-0.8,0.87,-1.25),s.ticket.global_position)
+		await press()
+		return _do("clip note")
+	# Plate the cooked roti left on the pass, then run it to the table.
+	var waiting := guests_in([Stage.COOKING])
+	if not waiting.is_empty():
+		var loose := pass_roti()
+		if loose and loose.get_meta("item")=="cooked":
+			await stand(Vector3(-2.55,0.87,1.25),STACK)
+			await press()
+			return _do("plate from stack for the pass")
+		if loose:
+			await stand(Vector3(loose.global_position.x,0.87,1.2),loose.global_position)
+			await press()
+			return _do("pick meal from pass")
+	# A guest waits at the door while every table still has dirty plates.
+	if not guests_in([Stage.QUEUE]).is_empty() and s.free_table()==0:
+		for number in [1,2]:
+			if s.guest_at_table(number)==null and not shop.table_dishes(number).is_empty():
+				var plate: Node3D = shop.table_dishes(number)[0]
+				await stand(Vector3(plate.global_position.x,0.87,1.15),plate.global_position)
+				await press()
+				return _do("clear table %d" % number)
+	var crates := dishes("crate")
+	if s.bowl_stock <= 1 and not crates.is_empty():
+		var crate: Node3D = crates[0]
+		var from := Vector3(crate.global_position.x,0.87,crate.global_position.z-1.1)
+		if crate.global_position.y > 0.6:
+			from = Vector3(crate.global_position.x,0.87,-1.55)
+		await stand(from,crate.global_position)
+		await press()
+		return _do("lift crate")
+	if portions_on_hand() < mini(guests_still_to_feed(),s.CRATE_PORTIONS) and s.wallet_sen >= s.CRATE_PRICE_SEN and s.delivery.in_transit()==0:
+		await stand(Vector3(-3.9,0.87,-1.75),s.computer.global_position)
+		await press()
+		return _do("order crate")
+	if not s.opened_today and s.bowl_stock > 0 and not s.past_closing():
+		await stand(SIGN_STAND,s.sign_board.global_position)
+		await press()
+		return _do("flip BUKA")
+	return ""
+
+func kitchen_step() -> String:
+	var s = shop.service
+	var grill_view := Vector3(0,1,-0.1)
+	if shop.bread and not shop.flipping:
+		if shop.ruined:
+			await stand(Vector3(0,0.87,-1.5),grill_view)
+			await press()
+			return _do("scrape burnt roti")
+		if minf(shop.heat[0],shop.heat[1]) >= shop.READY:
+			if role == "all":
+				await stand(Vector3(-1.5,0.87,-1.55),STACK)
+				await press()
+				return _do("plate from stack")
+			await stand(Vector3(0,0.87,-1.5),grill_view)
+			await press()
+			return _do("lift cooked roti")
+		if shop.heat[shop.face] >= shop.READY:
+			await stand(Vector3(0,0.87,-1.5),grill_view)
+			await press()
+			return _do("flip")
+	for d in dishes("raw"):
+		if not shop.bread:
+			await stand(Vector3(d.global_position.x-0.35,0.87,-1.55),d.global_position)
+			await press()
+			return _do("take resting raw")
+	for d in dishes("mix"):
+		var dough = d.get_node("Item/Dough")
+		if dough.remaining > 0.0:
+			continue
+		if dough.folds >= shop.PrepDough.FOLDS and (shop.bread or not dishes("raw").is_empty()):
+			continue
+		var label := "knead %d" % (dough.folds+1) if dough.folds < shop.PrepDough.FOLDS else "stretch"
+		await stand(Vector3(d.global_position.x-0.35,0.87,-1.55),d.global_position+Vector3.UP*0.06)
+		await press()
+		return _do(label)
+	if food_needed() > 0 and s.bowl_stock > 0 and dishes("mix").size() < 2:
+		await stand(Vector3(1.75,0.87,-1.55),BOWL)
+		await press()
+		return _do("take dough")
+	return ""
+
+func pass_roti() -> Node3D:
+	for d in dishes("cooked") + dishes("meal"):
+		if d.global_position.y > 0.9 and d.global_position.z < 0.7 and d.global_position.x < 0.0 and not d.get_meta("served",false):
+			return d
+	return null
+
+func serve(table: int) -> String:
+	var x: float = TABLE_X[table]
+	var aim := Vector3(x-0.3,0.8,2.35)
+	for d in shop.table_dishes(table):
+		if d.global_position.x < x:
+			aim = Vector3(x+0.3,0.8,2.35)
+	await stand(Vector3(x,0.87,1.15),aim)
+	await press()
+	return _do("serve table %d" % table)
+
+# Run until done() is true, idling a frame whenever there is nothing to do.
+func run_until(done: Callable, frame_budget := 40000) -> bool:
+	var spent := 0
+	while not done.call():
+		var did: String = await step()
+		if did == "":
+			await frames(1)
+			spent += 1
+		else:
+			spent += 4
+		if spent > frame_budget:
+			return false
+	return true

@@ -1,0 +1,282 @@
+extends SceneTree
+
+# Business-day regression. Run from the project root with MAMAK_SAVE pointing at
+# a scratch save file and MAMAK_QA_DIR at a scratch folder.
+#   --day                 purchase → three guests → close → day 2 → TUTUP → close
+#   --stop=<checkpoint>   play until the checkpoint, then quit through the game's
+#                         own "存档并退出" path (add --crash to kill the process
+#                         instead and rely on the autosave)
+#   --resume=<checkpoint> relaunch, continue the save, verify, finish the day
+#   --limits              cash, transit and bankruptcy boundaries
+const Stage = preload("res://diner.gd").Stage
+var shop
+var bot
+var failed := false
+var qa_dir := OS.get_environment("MAMAK_QA_DIR")
+
+func _initialize():
+	call_deferred("run")
+
+func arg(name: String) -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--%s=" % name):
+			return a.get_slice("=",1)
+	return ""
+
+func check(ok: bool, label: String) -> void:
+	if ok:
+		print("PASS: ",label)
+	else:
+		printerr("FAIL: ",label)
+		failed = true
+
+func load_shop():
+	shop = load("res://stall.tscn").instantiate()
+	shop.tips_file = ""
+	root.add_child(shop)
+	await process_frame
+	shop.gestures = false
+	bot = load(get_script().resource_path.get_base_dir().path_join("autopilot.gd")).new(self,shop)
+
+func finish():
+	if failed:
+		print("--- autopilot trace ---\n" + "\n".join(bot.trace.slice(-40)))
+	quit(int(failed))
+
+func run():
+	await load_shop()
+	if arg("stop") != "":
+		await stop_at(arg("stop"))
+	elif arg("resume") != "":
+		await resume_from(arg("resume"))
+	elif "--limits" in OS.get_cmdline_user_args():
+		await limits()
+	else:
+		await full_days()
+	finish()
+
+# ---------------------------------------------------------------- checkpoints
+
+func checkpoint_reached(name: String) -> bool:
+	var s = shop.service
+	match name:
+		"transit": return s.delivery.state == s.delivery.State.LEAD
+		"unloading": return s.delivery.state == s.delivery.State.UNLOAD and s.delivery.t > 0.5 and s.delivery.unloaded == 0
+		"apron": return bot.dishes("crate").size() > 0 and bot.dishes("crate")[0].global_position.y < 0.5 and s.bowl_stock == 0 and shop.hand == ""
+		"stocked": return s.bowl_stock == s.CRATE_PORTIONS and not s.opened_today
+		"knead":
+			for d in bot.dishes("mix"):
+				var dough = d.get_node("Item/Dough")
+				if dough.folds == 1 and dough.remaining <= 0.0:
+					return true
+			return false
+		"one_side": return shop.bread != null and not shop.flipping and shop.face == 1 and shop.heat[0] >= shop.READY and shop.heat[1] > 0.8 and shop.heat[1] < 2.6
+		"await_pay": return s._paying_guest() != null and s.paid_today == 0
+		"paid": return not bot.guests_in([Stage.LEAVING]).is_empty() and s.paid_today == 1
+		"day2": return s.day == 2 and s.opened_today and s.spawned >= 1 and not s.closed
+	return false
+
+func stop_at(name: String):
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	if name == "day2":
+		await play_day_one()
+		shop._summary_continue()
+	var reached: bool = await bot.run_until(checkpoint_reached.bind(name),60000)
+	check(reached,"reached checkpoint " + name)
+	if not reached:
+		return
+	var state: Dictionary = shop.capture_state()
+	state["checkpoint"] = name
+	var file := FileAccess.open(qa_dir.path_join("expect-%s.txt" % name),FileAccess.WRITE)
+	file.store_string(var_to_str(state))
+	file.close()
+	print("checkpoint %s at %s · wallet RM %.2f" % [name,shop.art.daylight.clock_text(),shop.service.wallet_sen/100.0])
+	if "--crash" in OS.get_cmdline_user_args():
+		# No "save and quit": the last autosave (at most a second old) must carry on.
+		OS.kill(OS.get_process_id())
+		return
+	shop.quit_game()
+	await process_frame
+
+func near(a, b, tolerance := 0.002) -> bool:
+	if a is Vector3:
+		return a.distance_to(b) <= tolerance
+	if a is float or b is float:
+		return absf(float(a)-float(b)) <= tolerance
+	return a == b
+
+func compare_dishes(expected: Array, label: String) -> void:
+	var now := {}
+	for d in bot.dishes():
+		now[int(d.get_meta("id"))] = shop.dish_state(d)
+	check(now.size() == expected.size(),"%s: same number of items (%d)" % [label,expected.size()])
+	for e in expected:
+		var n = now.get(int(e.id))
+		var ok: bool = n != null and n.item == e.item and near(n.pos,e.pos) and near(n.yaw,e.yaw) and n.folds == e.folds and near(n.remaining,e.remaining,0.02) and n.stock == e.stock and n.served == e.served and n.eating == e.eating
+		check(ok,"%s: item #%d %s at %s" % [label,e.id,e.item,e.pos])
+
+func resume_from(name: String):
+	var expected = str_to_var(FileAccess.get_file_as_string(qa_dir.path_join("expect-%s.txt" % name)))
+	var crash := "--crash" in OS.get_cmdline_user_args()
+	check(shop.start.text.begins_with("继续营业"),"menu offers to continue the saved shift")
+	shop.start.pressed.emit()
+	await bot.frames(1)
+	var s = shop.service
+	var e_service: Dictionary = expected.service
+	var tolerance := 1.2 if crash else 0.002
+	label_check("clock", near(shop.art.daylight.minutes,expected.clock,tolerance), "%s vs %s" % [shop.art.daylight.minutes,expected.clock])
+	check(s.wallet_sen == e_service.wallet and s.revenue_sen == e_service.revenue and s.spend_sen == e_service.spend,"cash box, takings and spend restored (RM %.2f)" % (s.wallet_sen/100.0))
+	check(s.bowl_stock == e_service.bowl and s.delivery.in_transit() == expected.service.delivery.pending + expected.service.delivery.load - expected.service.delivery.unloaded,"bowl stock and goods in transit restored")
+	check(s.day == e_service.day and s.opened_today == e_service.opened and s.spawned == e_service.spawned,"day, sign history and arrivals restored")
+	check(shop.local_worker.hand == expected.workers[0].hand and shop.local_worker.stock == expected.workers[0].stock,"hand restored (%s)" % expected.workers[0].hand)
+	if not crash:
+		compare_dishes(expected.dishes,name)
+		check(near(shop.heat[0],expected.grill.heat[0]) and near(shop.heat[1],expected.grill.heat[1]) and shop.face == expected.grill.face and (shop.bread != null) == expected.grill.bread,"griddle sides and face restored")
+		check(s.delivery.state == e_service.delivery.state and near(s.delivery.t,e_service.delivery.t),"delivery truck phase restored")
+		for g in e_service.guests:
+			var live = s.guest_by_uid(g.uid)
+			check(live != null and live.stage == g.stage and near(live.position,g.pos) and live.table == g.table and live.number == g.number,"guest #%03d restored in stage %s" % [g.number,Stage.keys()[g.stage]])
+	await bot.frames(2)
+	# After a hard kill only money-bearing events are guaranteed to the frame;
+	# the rest is up to one autosave old, so skip the frame-exact follow-ups.
+	match name if not crash or name in ["paid","transit"] else "":
+		"knead":
+			var dough_body = null
+			for d in bot.dishes("mix"):
+				dough_body = d
+			var id: int = dough_body.get_meta("id")
+			await bot.stand(Vector3(dough_body.global_position.x-0.35,0.87,-1.55),dough_body.global_position+Vector3.UP*0.06)
+			await bot.press()
+			check(shop.find_dish(id) and shop.find_dish(id).get_node("Item/Dough").folds == 2,"same dough continues from fold 1 to 2")
+		"one_side":
+			var before: float = shop.heat[1]
+			await bot.frames(30)
+			check(shop.heat[1] > before and shop.heat[0] >= shop.READY and shop.face == 1,"second side keeps browning, first side stays done")
+		"await_pay":
+			var g = s._paying_guest()
+			check(g != null,"diner still waiting at BAYAR")
+			await bot.step()
+			check(s.revenue_sen == e_service.revenue + s.PRICE_SEN and s.paid_today == 1,"payment taken once after resume")
+			await bot.stand(Vector3(-4.72,0.87,4.5),s.till.to_global(Vector3(0,0.79,0)))
+			await bot.press()
+			check(s.revenue_sen == e_service.revenue + s.PRICE_SEN,"pressing the till again takes nothing")
+		"paid":
+			await bot.stand(Vector3(-4.72,0.87,4.5),s.till.to_global(Vector3(0,0.79,0)))
+			await bot.press()
+			check(s.revenue_sen == e_service.revenue and s.paid_today == 1,"already-paid diner is not charged again")
+			await bot.frames(60)
+			var leaving = bot.guests_in([Stage.LEAVING])
+			check(leaving.is_empty() or leaving[0].position.z > expected.service.guests.filter(func(x): return x.stage == Stage.LEAVING)[0].pos.z,"paid diner keeps walking out")
+		"transit", "unloading":
+			var before_wallet: int = s.wallet_sen
+			var reached: bool = await bot.run_until(func(): return not bot.dishes("crate").is_empty(),4000)
+			check(reached and s.wallet_sen == before_wallet,"crate arrives without another charge")
+		"apron":
+			check(bot.dishes("crate")[0].get_meta("stock") == s.CRATE_PORTIONS,"crate on the apron still holds %d portions" % s.CRATE_PORTIONS)
+	if name == "day2":
+		await finish_day_two()
+		return
+	await finish_day_one()
+
+func label_check(what: String, ok: bool, detail: String) -> void:
+	check(ok,"%s restored (%s)" % [what,detail])
+
+# ---------------------------------------------------------------- whole days
+
+func play_day_one():
+	var ok: bool = await bot.run_until(func(): return shop.service.closed,90000)
+	check(ok,"day 1 reaches closing")
+
+func finish_day_one():
+	await play_day_one()
+	var s = shop.service
+	await bot.frames(2)
+	check(s.paid_today == s.TUTORIAL_GUESTS and s.revenue_sen == s.TUTORIAL_GUESTS*s.PRICE_SEN,"three diners each paid exactly once (RM %.2f)" % (s.revenue_sen/100.0))
+	check(s.wallet_sen == s.START_WALLET_SEN - s.spend_sen + s.revenue_sen,"cash box = start − purchases + takings (RM %.2f)" % (s.wallet_sen/100.0))
+	check(s.guests.is_empty() and shop.art.daylight.clock_text() == "22:00","shop empty at 22:00")
+	check(shop.summary_panel.visible and shop.summary_title.text == "第 1 天收档" and shop.summary_text.text.contains("服务客人 3 位"),"closing count panel")
+	var ledger: Dictionary = s.summary
+	check(ledger.bowl + ledger.crate_portions + shop.portions == s.CRATE_PORTIONS*(s.spend_sen/s.CRATE_PRICE_SEN),"every bought portion is either used or still in stock")
+	if "--trace" in OS.get_cmdline_user_args():
+		print("
+".join(bot.trace))
+	print("day 1: served %d · takings RM %.2f · spend RM %.2f · box RM %.2f · bowl %d · lost %d · %d actions" % [ledger.served,ledger.revenue/100.0,ledger.spend/100.0,ledger.wallet/100.0,ledger.bowl,ledger.lost,bot.actions])
+
+func full_days():
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	var s = shop.service
+	check(s.objective().contains("采购电脑"),"day starts by pointing at the purchase computer")
+	check(s.bowl_stock == 0,"dough bowl starts empty")
+	await bot.stand(Vector3(1.75,0.87,-1.55),bot.BOWL)
+	await bot.press()
+	check(shop.hand == "","empty bowl gives nothing")
+	await bot.run_until(func(): return s.delivery.in_transit() > 0,2000)
+	check(s.wallet_sen == s.START_WALLET_SEN - s.CRATE_PRICE_SEN,"crate charged on order")
+	await bot.run_until(func(): return s.delivery.state == s.delivery.State.UNLOAD,3000)
+	check(s.delivery.abang.visible and s.delivery.truck.visible,"abang and lorry at the shopfront")
+	await bot.run_until(func(): return shop.hand == "crate",4000)
+	check(shop.hand == "crate","crate lifted off the apron")
+	await bot.run_until(func(): return s.bowl_stock > 0,500)
+	check(s.bowl_stock == s.CRATE_PORTIONS and bot.dishes("crate").is_empty(),"crate emptied into bowl")
+	# Two guests seated, the third waits at the door until a table is cleared.
+	var seen := {"waited":false}
+	await bot.run_until(func():
+		if not bot.guests_in([Stage.QUEUE]).is_empty() and s.free_table() == 0 and s.objective().contains("空盘"):
+			seen.waited = true
+		return s.closed,90000)
+	check(seen.waited,"a diner arrived while every table had dirty plates; HUD asked to clear them")
+	await finish_day_one()
+	# Day 2: carry-over stock, players choose when to stop.
+	var wallet: int = s.wallet_sen
+	var stock: int = s.bowl_stock
+	shop._summary_continue()
+	await bot.frames(2)
+	check(s.day == 2 and not s.closed and shop.art.daylight.clock_text() == "16:30" and s.wallet_sen == wallet and s.bowl_stock == stock,"day 2 opens with yesterday's cash and stock")
+	check(not shop.summary_panel.visible,"closing panel dismissed")
+	await bot.run_until(func(): return s.paid_today >= 2,60000)
+	await finish_day_two()
+
+func finish_day_two():
+	var s = shop.service
+	await bot.run_until(func(): return s.paid_today >= 2,60000)
+	check(s.paid_today >= 2,"day 2 keeps receiving walk-ins")
+	await bot.stand(bot.SIGN_STAND,s.sign_board.global_position)
+	if s.open:
+		await bot.press()
+	if s.open:
+		print("sign debug tag=",shop._tag()," pos=",shop.player.position," notice=",shop.notice," hit=",shop.hit.get("collider"))
+	check(not s.open,"TUTUP stops new arrivals")
+	var spawned: int = s.spawned
+	var ok: bool = await bot.run_until(func(): return s.closed,40000)
+	check(ok and s.spawned == spawned,"day 2 closes after the last diner, no one new admitted")
+	check(s.summary.day == 2 and s.wallet_sen == s.summary.wallet,"day 2 count")
+	print("day 2: served %d · takings RM %.2f · spend RM %.2f · box RM %.2f" % [s.summary.served,s.summary.revenue/100.0,s.summary.spend/100.0,s.summary.wallet/100.0])
+
+func limits():
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	var s = shop.service
+	await bot.stand(Vector3(-3.9,0.87,-1.75),s.computer.global_position)
+	for i in range(3):
+		await bot.press()
+	check(s.delivery.in_transit() == 2 and s.wallet_sen == s.START_WALLET_SEN - 2*s.CRATE_PRICE_SEN,"third crate refused when the box is short (RM %.2f left)" % (s.wallet_sen/100.0))
+	check(shop.notice.contains("不够"),"player told why")
+	check(not s.out_of_business(),"crates in transit keep the shop alive")
+	# Everything sold out, nothing owed, too little cash: the shop closes for good.
+	s.delivery.pending = 0
+	s.delivery.state = s.delivery.State.IDLE
+	s.wallet_sen = 300
+	await bot.frames(3)
+	check(s.bankrupt and shop.summary_panel.visible and shop.summary_title.text == "经营结束","bankruptcy when nothing to sell and no money to restock")
+	check(shop.next_day.text.contains("重新开第一天"),"only option is a fresh start")
+	shop.save_business()
+	check(shop.read_save().service.bankrupt,"bankruptcy is saved, not escaped by restarting")
+	# A diner who still owes money keeps the shop open.
+	s.bankrupt = false
+	s.summary = {}
+	var g = s._make_guest(99)
+	g.stage = Stage.PAYMENT
+	await bot.frames(2)
+	check(not s.bankrupt,"pending payment postpones bankruptcy")
