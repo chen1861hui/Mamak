@@ -34,10 +34,11 @@ func swipe(points: Array):
 	await physics_frame
 	await physics_frame
 const Stage = preload("res://diner.gd").Stage
+const Layout = preload("res://layout_v3.gd")
 func guest():
 	return scene.service.guests[0] if scene.service and not scene.service.guests.is_empty() else null
 func stock_up():
-	# Buy one crate on the kitchen computer, wait for abang, carry it to the bowl, open the shop.
+	# Buy one crate on the kitchen computer, wait for abang in the service lane, carry it to the bowl, open the shop.
 	scene.player.position = Vector3(-3.9,0.87,-1.75)
 	await aim(scene.service.computer.global_position)
 	check(scene._tag()=="computer","purchase computer reachable from kitchen")
@@ -47,8 +48,8 @@ func stock_up():
 		if not get_nodes_in_group("dishes").is_empty(): break
 		await physics_frame
 	var crate = get_nodes_in_group("dishes")[0]
-	check(crate.get_meta("item")=="crate" and crate.global_position.z>5.6,"abang dropped the crate at the shopfront")
-	scene.player.position = crate.global_position + Vector3(0,0.87,-1.1)
+	check(crate.get_meta("item")=="crate" and crate.global_position.z<-3.2,"abang dropped the crate outside the back door")
+	scene.player.position = crate.global_position + Vector3(0,0.87,-0.95)
 	await aim(crate.global_position)
 	await use_key(KEY_E)
 	check(scene.hand=="crate","carried crate")
@@ -56,7 +57,7 @@ func stock_up():
 	await aim(Vector3(2.65,1.08,0.26))
 	await use_key(KEY_E)
 	check(scene.hand=="" and scene.service.bowl_stock==scene.Service.CRATE_PORTIONS,"crate poured into bowl")
-	scene.player.position = Vector3(-4.72,0.87,4.6)
+	scene.player.position = Layout.SIGN_STAND
 	await aim(scene.service.sign_board.global_position)
 	await use_key(KEY_E)
 	check(scene.service.opened_today,"BUKA sign opens the shop")
@@ -89,8 +90,8 @@ func exercise():
 		for i in range(900):
 			if guest() and guest().stage==Stage.GREETING: break
 			await physics_frame
-		scene.player.position = Vector3(-3.25,0.87,1.22)
-		await aim(Vector3(-3.25,0.99,2.4))
+		scene.player.position = Layout.TABLES[1].stand
+		await aim(Layout.TABLES[1].seat + Vector3(0,1.02,0))
 		check(scene._tag()=="guest","customer target at table 01")
 		await use_key(KEY_E)
 		check(guest().stage==Stage.HEARD,"guest speaks before writing")
@@ -233,8 +234,9 @@ func exercise():
 	if "--daylight" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
 		check(root.get_texture().get_image().save_jpg(OS.get_environment("MAMAK_SHOTS").path_join("plated.jpg"),0.94)==OK,"captured loaded plate")
-	scene.player.position = Vector3(2.15,0.87,1.15)
-	await aim(Vector3(2.4,0.8,2.35))
+	var t2: Dictionary = Layout.TABLES[2]
+	scene.player.position = t2.stand
+	await aim(t2.aim + Vector3(0.25,0,0))
 	await use_key(KEY_F)
 	await use_key(KEY_R)
 	check(scene.placing and scene.ghost.visible,"free placement previews valid surface")
@@ -245,7 +247,7 @@ func exercise():
 	await aim(dish.global_position)
 	await use_key(KEY_E)
 	check(scene.hand=="meal","served dish picked back up")
-	await aim(Vector3(1.80,0.8,2.45))
+	await aim(t2.aim + Vector3(-0.25,0,0.05))
 	await use_key(KEY_E)
 	check(scene.delivered==1 and scene.hand=="","automatic placement avoids scoring twice")
 	scene.player.position = Vector3(1.8,0.87,-1.55)
@@ -284,12 +286,14 @@ func exercise():
 	quit(int(failed))
 
 func finish_order(bare := false):
-	scene.player.position = Vector3(2.15,0.87,1.15)
-	await aim(Vector3(2.4,0.8,2.35))
+	var t2: Dictionary = Layout.TABLES[2]
+	var t1: Dictionary = Layout.TABLES[1]
+	scene.player.position = t2.stand
+	await aim(t2.aim)
 	await use_key(KEY_E)
 	check(scene.hand==("cooked" if bare else "meal") and scene.delivered==0,"wrong table keeps food in hand")
-	scene.player.position = Vector3(-2.15,0.87,1.15)
-	await aim(Vector3(-2.3,0.8,2.35))
+	scene.player.position = t1.stand
+	await aim(t1.aim + Vector3(-0.2,0,0))
 	await use_key(KEY_F)
 	await use_key(KEY_E)
 	check(scene.delivered==1 and guest().stage==Stage.EATING,"correct table accepts free placement")
@@ -300,16 +304,16 @@ func finish_order(bare := false):
 	await use_key(KEY_E)
 	check(scene.hand=="" and dish.get_meta("eating"),"dining guest retains meal")
 	if "--order-photo" in OS.get_cmdline_user_args():
-		await aim(Vector3(-2.94,1.02,2.40))
+		await aim(t1.seat + Vector3(0,1.02,0))
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_jpg(OS.get_environment("MAMAK_SHOTS").path_join("table01.jpg"),0.94)
 	var till = scene.service.till
-	scene.player.position = Vector3(-4.72,0.87,4.5)
+	scene.player.position = Layout.TILL_STAND
 	await aim(till.global_position+Vector3.UP*0.42)
-	var staff_corner := Vector3(-4.72,0.9,-1.45)
+	var staff_corner := Vector3(Layout.STAFF_AISLE_X,0.9,-1.45)
 	var from_grill := Transform3D(Basis.IDENTITY,Vector3(0,0.9,-1.45))
 	check(not scene.player.test_move(from_grill,staff_corner-from_grill.origin),"clear staff aisle from grill to side wall")
-	check(not scene.player.test_move(Transform3D(Basis.IDENTITY,staff_corner),Vector3(0,0,5.95)),"cashier can reach keys along inside aisle")
+	check(not scene.player.test_move(Transform3D(Basis.IDENTITY,staff_corner),Vector3(0,0,6.65)),"cashier can reach keys along inside aisle")
 	await use_key(KEY_E)
 	check(scene.service.wallet_sen==scene.Service.START_WALLET_SEN-scene.Service.CRATE_PRICE_SEN,"cannot collect before guest arrives")
 	for i in range(900):
@@ -324,7 +328,7 @@ func finish_order(bare := false):
 	check(scene._tag()=="till","checkout accessible from front for signage")
 	await use_key(KEY_E)
 	check(scene.service.revenue_sen==0 and guest().stage==Stage.PAYMENT,"customer side cannot settle the receipt")
-	scene.player.position=Vector3(-4.72,0.87,4.5)
+	scene.player.position=Layout.TILL_STAND
 	await aim(till.to_global(Vector3(0,0.79,0)))
 	check(scene._tag()=="till" and scene.prompt.text.contains("RM 2.00"),"register screen offers payment on staff side")
 	if "--cashier-photo" in OS.get_cmdline_user_args():

@@ -36,12 +36,12 @@ func run():
 	await shot("purchase-computer")
 	await bot.step()
 	await bot.run_until(func(): return s.delivery.state == s.delivery.State.UNLOAD and s.delivery.t > 0.6,4000)
-	await look(Vector3(-0.6,0.87,5.9),Vector3(1.0,0.9,8.6))
+	await look(Vector3(-0.6,0.87,-4.6),Vector3(5.2,0.9,-5.8))
 	await shot("abang-delivery")
 	while bot.dishes("crate").is_empty():
 		await bot.frames(1)
 	var crate: Node3D = bot.dishes("crate")[0]
-	await look(crate.global_position+Vector3(0,0.87,-1.1),crate.global_position)
+	await look(crate.global_position+Vector3(0,0.87,-0.95),crate.global_position)
 	await bot.press()
 	await look(Vector3(2.65,0.87,1.35),bot.BOWL+Vector3(0,-0.1,0))
 	await shot("carry-crate-to-bowl")
