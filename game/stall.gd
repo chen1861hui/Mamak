@@ -556,7 +556,7 @@ func _dish(parent: Node3D, meal: bool, plated := true) -> Node3D:
 	if plated:
 		art.plate(dish)
 	if meal:
-		var food := art.roti(dish)
+		var food := art.roti(dish,true)
 		food.name = "Food"
 		food.position.y = 0.019 if plated else 0.0
 		food.get_child(0).material_override.set_shader_parameter("toast",1.0)

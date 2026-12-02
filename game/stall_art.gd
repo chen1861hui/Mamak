@@ -6,6 +6,7 @@ const ATLAS = preload("res://worktop-atlas.png")
 const Layout = preload("res://layout_v3.gd")
 var daylight := preload("res://stall_daylight.gd").new()
 var roti_mesh: ArrayMesh
+var round_roti_mesh: ArrayMesh
 var plate_mesh: ArrayMesh
 
 func worktop(quadrant: Vector2, metal: float, rough: float, meters: float) -> ShaderMaterial:
@@ -445,16 +446,55 @@ func spatula(parent: Node3D) -> Node3D:
 		disc(shaft,Vector3(0,0.023,0.249+z),0.0045,0.002,steel)
 	return tool
 
-func roti(parent: Node3D) -> Node3D:
+# Roti canai is a thin round sheet while it is stretched and griddled, then
+# folded into a square parcel when it is lifted off to serve.
+func roti(parent: Node3D, folded := false) -> Node3D:
 	var bread := Node3D.new()
 	parent.add_child(bread)
 	var crust := ShaderMaterial.new()
 	crust.shader = preload("res://flatbread.gdshader")
 	crust.set_shader_parameter("atlas",ATLAS)
-	if not roti_mesh:
-		roti_mesh = _bake_roti_mesh()
-	part(bread,roti_mesh,Vector3(0,0.006,0),crust)
+	if folded:
+		if not roti_mesh:
+			roti_mesh = _bake_roti_mesh()
+		part(bread,roti_mesh,Vector3(0,0.006,0),crust)
+		return bread
+	if not round_roti_mesh:
+		round_roti_mesh = _bake_round_roti_mesh()
+	var top := part(bread,round_roti_mesh,Vector3(0,0.006,0),crust)
+	for layer in range(2):
+		var fold := disc(top,Vector3(0,-0.005-layer*0.003,0),0.198-layer*0.004,0.003,crust)
+		fold.rotation.y = 0.11*(layer+1)
 	return bread
+
+func _bake_round_roti_mesh() -> ArrayMesh:
+	# Closely spaced outer rings roll a thin irregular edge beneath the puffed centre.
+	var profile := [Vector2(0.001,0.010),Vector2(0.033,0.014),Vector2(0.068,0.017),
+		Vector2(0.103,0.014),Vector2(0.140,0.012),Vector2(0.168,0.015),
+		Vector2(0.188,0.009),Vector2(0.201,0.004),Vector2(0.198,-0.001),
+		Vector2(0.185,-0.003),Vector2(0.001,-0.003)]
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const SEGMENTS := 80
+	for ring in range(profile.size()):
+		var radius: float = profile[ring].x
+		for seg in range(SEGMENTS):
+			var a := TAU*seg/SEGMENTS
+			var x := radius*cos(a)
+			var z := radius*sin(a)
+			var puff := maxf(0.0,sin(x*50+cos(z*27))*cos(z*51+x*13))
+			var h: float = profile[ring].y
+			if ring < 8:
+				h += 0.010*puff*smoothstep(0.0,0.045,radius)
+			tool.add_vertex(Vector3(x,h,z))
+	for ring in range(profile.size()-1):
+		for seg in range(SEGMENTS):
+			var next := (seg+1)%SEGMENTS
+			var i := ring*SEGMENTS
+			for index in [i+seg,i+SEGMENTS+seg,i+next,i+next,i+SEGMENTS+seg,i+SEGMENTS+next]:
+				tool.add_index(index)
+	tool.generate_normals()
+	return tool.commit()
 
 func _bake_roti_mesh() -> ArrayMesh:
 	# Closely spaced outer rings roll a thin irregular edge beneath the puffed centre.
