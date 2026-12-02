@@ -2,6 +2,7 @@ extends RefCounted
 
 const TEX_DIR := "res://street/textures/"
 const PH_TEX_DIR := "res://street/polyhaven/textures/"
+const WEATHER_SHADER := preload("res://street/weather_pbr.gdshader")
 
 var _mat_cache := {}
 var _tex_cache := {}
@@ -71,6 +72,39 @@ func ph_pbr_mat(
 	m.uv1_triplanar = triplanar
 	m.uv1_scale = uv_scale
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mat_cache[key] = m
+	return m
+
+
+func weather_mat(
+	key: String,
+	asset_id: String,
+	tint := Color.WHITE,
+	uv_scale := 0.28,
+	normal_strength := 0.85,
+	rough_scale := 0.90,
+	metal := 0.0,
+	macro_var := 0.14,
+	grime_str := 0.22,
+	rain_str := 0.0,
+	drip_top_y := 6.90
+) -> ShaderMaterial:
+	if _mat_cache.has(key):
+		return _mat_cache[key]
+	var m := ShaderMaterial.new()
+	m.shader = WEATHER_SHADER
+	m.set_shader_parameter("albedo_tex", load_tex(asset_id + "_diff.jpg", PH_TEX_DIR))
+	m.set_shader_parameter("normal_tex", load_tex(asset_id + "_nor_gl.jpg", PH_TEX_DIR))
+	m.set_shader_parameter("rough_tex", load_tex(asset_id + "_rough.jpg", PH_TEX_DIR))
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("uv_scale", uv_scale)
+	m.set_shader_parameter("normal_strength", normal_strength)
+	m.set_shader_parameter("roughness_scale", rough_scale)
+	m.set_shader_parameter("metallic_val", metal)
+	m.set_shader_parameter("macro_variation", macro_var)
+	m.set_shader_parameter("ground_grime_strength", grime_str)
+	m.set_shader_parameter("rain_streak_strength", rain_str)
+	m.set_shader_parameter("drip_top_y", drip_top_y)
 	_mat_cache[key] = m
 	return m
 

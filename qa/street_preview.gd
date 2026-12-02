@@ -1,77 +1,24 @@
 extends SceneTree
 
-# Non-headless preview script for the exterior streetscape art trial.
-# Example:
+# Non-headless 1664x936 capture of the integrated V3 corner shophouse exterior,
+# lighting, and interior readability (dusk & night) in the REAL game scene.
+# Usage:
 #   <godot> --path game --resolution 1664x936 --script "$PWD\qa\street_preview.gd"
 
 const TARGET_SIZE := Vector2i(1664, 936)
-const StreetScene = preload("res://street/street_scene.gd")
-const Daylight = preload("res://stall_daylight.gd")
-const DUSK_HDRI := "res://street/polyhaven/hdri/qwantani_dusk_2_puresky_1k.hdr"
-const NIGHT_HDRI := "res://street/polyhaven/hdri/qwantani_night_puresky_1k.hdr"
+const Layout = preload("res://layout_v3.gd")
 
-var street: Node3D
-var daylight: Node3D
+var shop
 var cam: Camera3D
 var out_dir: String
 var failed := false
-var dusk_sky_mat := PanoramaSkyMaterial.new()
-var night_sky_mat := PanoramaSkyMaterial.new()
 
 
 func _initialize() -> void:
 	call_deferred("_run")
 
 
-func _set_shot_lighting(minutes: float, is_night: bool) -> void:
-	daylight.set_minutes(minutes)
-	street.set_time_of_day(minutes)
-
-	var env: Environment = daylight.environment
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.94 if not is_night else 1.05
-	env.glow_enabled = true
-	env.glow_intensity = 0.28 if not is_night else 0.52
-	env.glow_strength = 0.85
-	env.glow_bloom = 0.10 if not is_night else 0.20
-	env.glow_hdr_threshold = 1.20
-	env.fog_enabled = true
-	env.fog_density = 0.0020 if not is_night else 0.0038
-
-	if not is_night:
-		# Poly Haven CC0 Qwantani Dusk 2 (Pure Sky) HDRI calibrated for rich Malaysian blue-hour dusk (~19:00)
-		if dusk_sky_mat.panorama == null and ResourceLoader.exists(DUSK_HDRI):
-			dusk_sky_mat.panorama = load(DUSK_HDRI)
-		if dusk_sky_mat.panorama != null:
-			env.sky.sky_material = dusk_sky_mat
-			env.background_energy_multiplier = 0.26
-			env.sky_rotation = Vector3(0.0, 2.15, 0.0)
-		daylight.sun.rotation_degrees = Vector3(-28.0, 22.0, 0.0)
-		daylight.sun.light_energy = 0.30
-		daylight.sun.light_color = Color("ffdcb4")
-		daylight.sun.directional_shadow_max_distance = 55.0
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_sky_contribution = 0.85
-		env.ambient_light_color = Color("7b93b8")
-		env.ambient_light_energy = 0.22
-		env.fog_light_color = Color("8aa4c2")
-	else:
-		# Poly Haven CC0 Qwantani Night (Pure Sky) HDRI for deep tropical night sky & subtle IBL
-		if night_sky_mat.panorama == null and ResourceLoader.exists(NIGHT_HDRI):
-			night_sky_mat.panorama = load(NIGHT_HDRI)
-		if night_sky_mat.panorama != null:
-			env.sky.sky_material = night_sky_mat
-			env.background_energy_multiplier = 0.65
-			env.sky_rotation = Vector3(0.0, 1.4, 0.0)
-		daylight.sun.light_energy = 0.05
-		daylight.sun.light_color = Color("7c98c8")
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color("28344e")
-		env.ambient_light_energy = 0.30
-		env.fog_light_color = Color("141e32")
-
-
-func _aim(pos: Vector3, target: Vector3, fov := 44.0) -> void:
+func _aim(pos: Vector3, target: Vector3, fov := 46.0) -> void:
 	cam.fov = fov
 	cam.look_at_from_position(pos, target, Vector3.UP)
 
@@ -81,8 +28,8 @@ func _wait_frames(n: int) -> void:
 		await RenderingServer.frame_post_draw
 
 
-func _measure_frame_ms(frames := 24) -> float:
-	await _wait_frames(8)
+func _measure_frame_ms(frames := 30) -> float:
+	await _wait_frames(10)
 	var t0 := Time.get_ticks_usec()
 	await _wait_frames(frames)
 	var elapsed_us := Time.get_ticks_usec() - t0
@@ -103,59 +50,98 @@ func _capture(filename: String) -> void:
 		failed = true
 
 
+func _place_demo_roti_and_ticket() -> void:
+	# Place a browned roti on the griddle and show a real paper order ticket on the PESANAN clip
+	# so dusk & night interior readability of both the roti crust and ticket text is verified directly.
+	var grill: Node3D = shop.stations.grill
+	var bread: Node3D = shop.art.roti(grill)
+	bread.position = Vector3(0.0, 0.506, 0.06)
+	var shader_mat := bread.get_child(0).material_override as ShaderMaterial
+	if shader_mat != null:
+		shader_mat.set_shader_parameter("heat", 0.72)
+	if shop.service and shop.service.ticket:
+		var t: Node3D = shop.service.ticket
+		t.get_node("Paper").visible = true
+		var ink: Label3D = t.get_node("Ink")
+		ink.visible = true
+		ink.text = "#01  01桌  kosong\n#02  04桌  kosong"
+
+
 func _run() -> void:
 	var project_dir := ProjectSettings.globalize_path("res://").simplify_path()
 	var repo_dir := project_dir.get_base_dir()
 	out_dir = repo_dir.path_join("shots").path_join("street")
 	DirAccess.make_dir_recursive_absolute(out_dir)
 
-	# Enforce exact 1664x936 render resolution
 	DisplayServer.window_set_size(TARGET_SIZE)
 	root.size = TARGET_SIZE
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 
-	var world_root := Node3D.new()
-	world_root.name = "StreetPreviewRoot"
-	root.add_child(world_root)
-
-	daylight = Daylight.new()
-	world_root.add_child(daylight)
-
-	street = StreetScene.new()
-	world_root.add_child(street)
-	street.build()
+	shop = load("res://stall.tscn").instantiate()
+	shop.tips_file = ""
+	root.add_child(shop)
+	await process_frame
+	shop.start.pressed.emit()
+	for _i in range(12):
+		await physics_frame
+	shop.canvas.hide()
+	shop.set_physics_process(false)
+	_place_demo_roti_and_ticket()
 
 	cam = Camera3D.new()
-	cam.near = 0.1
+	cam.near = 0.08
 	cam.far = 220.0
-	world_root.add_child(cam)
+	shop.add_child(cam)
 	cam.make_current()
 
-	await process_frame
-	await process_frame
+	var daylight = shop.art.daylight
+	var corner_pos := Vector3(13.2, 1.85, 19.6)
+	var corner_target := Vector3(3.4, 3.15, 2.2)
 
-	# 1. street-corner-dusk.png — hero corner view matching concept image A (~19:00)
-	var corner_cam_pos := Vector3(11.8, 1.85, 23.4)
-	var corner_target := Vector3(3.4, 3.10, 1.6)
-	_set_shot_lighting(19.0 * 60.0, false)
-	_aim(corner_cam_pos, corner_target, 47.5)
-	var frame_ms := await _measure_frame_ms(24)
-	print("METRIC: view1_frame_ms=%.2f (%.1f FPS)" % [frame_ms, 1000.0 / maxf(0.01, frame_ms)])
+	# 1. street-corner-dusk.png (~19:00) + FPS measurement
+	daylight.set_minutes(19.0 * 60.0)
+	_aim(corner_pos, corner_target, 48.0)
+	var corner_ms := await _measure_frame_ms(30)
+	print("METRIC: street_corner_dusk_ms=%.2f (%.1f FPS)" % [corner_ms, 1000.0 / maxf(0.01, corner_ms)])
 	await _capture("street-corner-dusk.png")
 
-	# 2. street-corner-night.png — same hero camera at ~21:30
-	_set_shot_lighting(21.5 * 60.0, true)
-	_aim(corner_cam_pos, corner_target, 47.5)
+	# 2. street-corner-night.png (~21:30)
+	daylight.set_minutes(21.5 * 60.0)
+	_aim(corner_pos, corner_target, 48.0)
 	await _capture("street-corner-night.png")
 
-	# 3. five-foot-way.png — eye-level view walking along the five-foot way toward the corner
-	_set_shot_lighting(19.0 * 60.0, false)
-	_aim(Vector3(-11.2, 1.65, 6.95), Vector3(8.5, 2.20, 5.6), 54.0)
+	# 3. five-foot-way.png (~19:00, eye-level walking toward corner along five-foot way)
+	daylight.set_minutes(19.0 * 60.0)
+	_aim(Vector3(-12.2, 1.65, 7.55), Vector3(8.5, 2.15, 6.45), 54.0)
 	await _capture("five-foot-way.png")
 
-	# 4. side-street.png — view down the side street with the striped green/yellow awning
-	_set_shot_lighting(19.0 * 60.0, false)
-	_aim(Vector3(11.4, 1.75, 10.8), Vector3(11.8, 2.30, -15.0), 48.0)
+	# 4. side-street.png (~19:00, view down side street with deployed striped awning over tables 09-11)
+	daylight.set_minutes(19.0 * 60.0)
+	_aim(Vector3(13.8, 1.78, 11.4), Vector3(13.2, 2.20, -14.0), 49.0)
 	await _capture("side-street.png")
+
+	# 5. Interior griddle + paper order ticket view at dusk (~19:00) & night (~21:30) + inside FPS
+	var griddle_pos := Vector3(-0.35, 1.48, -1.18)
+	var griddle_target := Vector3(-0.22, 1.02, 0.25)
+	daylight.set_minutes(19.0 * 60.0)
+	_aim(griddle_pos, griddle_target, 56.0)
+	var inside_ms := await _measure_frame_ms(30)
+	print("METRIC: interior_griddle_dusk_ms=%.2f (%.1f FPS)" % [inside_ms, 1000.0 / maxf(0.01, inside_ms)])
+	await _capture("interior-griddle-dusk.png")
+
+	daylight.set_minutes(21.5 * 60.0)
+	_aim(griddle_pos, griddle_target, 56.0)
+	await _capture("interior-griddle-night.png")
+
+	# 6. Interior BAYAR cashier view at dusk (~19:00) & night (~21:30)
+	var cashier_pos := Vector3(-5.30, 1.52, 4.75)
+	var cashier_target := Vector3(-2.60, 1.15, 4.75)
+	daylight.set_minutes(19.0 * 60.0)
+	_aim(cashier_pos, cashier_target, 58.0)
+	await _capture("interior-cashier-dusk.png")
+
+	daylight.set_minutes(21.5 * 60.0)
+	_aim(cashier_pos, cashier_target, 58.0)
+	await _capture("interior-cashier-night.png")
 
 	quit(1 if failed else 0)

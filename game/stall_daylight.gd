@@ -4,70 +4,134 @@ const START_MINUTE := 16.0 * 60.0 + 30.0
 const MINUTES_PER_SECOND := 3.0
 # Business days run slower than free practice so 16:30–22:00 spans a session.
 const BUSINESS_MINUTES_PER_SECOND := 0.8
+
+const SKY_SHADER_PATH := "res://street/mamak_sky.gdshader"
+const DUSK_HDRI_PATH := "res://street/polyhaven/hdri/qwantani_dusk_2_puresky_1k.hdr"
+const NIGHT_HDRI_PATH := "res://street/polyhaven/hdri/qwantani_night_puresky_1k.hdr"
+
 var rate := MINUTES_PER_SECOND
 var minutes := START_MINUTE
 var sun := DirectionalLight3D.new()
 var environment := Environment.new()
 var sky_material := ProceduralSkyMaterial.new()
+var hdri_sky_material: ShaderMaterial
 var tubes: Array[OmniLight3D] = []
 var tube_glass := StandardMaterial3D.new()
 var window_glass := StandardMaterial3D.new()
+var listeners: Array[Callable] = []
+
 
 func _ready() -> void:
 	var world := WorldEnvironment.new()
 	var sky := Sky.new()
-	sky.sky_material = sky_material
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
+
+	var use_hdri := ResourceLoader.exists(SKY_SHADER_PATH) and ResourceLoader.exists(DUSK_HDRI_PATH) and ResourceLoader.exists(NIGHT_HDRI_PATH)
+	if use_hdri:
+		hdri_sky_material = ShaderMaterial.new()
+		hdri_sky_material.shader = load(SKY_SHADER_PATH)
+		hdri_sky_material.set_shader_parameter("dusk_panorama", load(DUSK_HDRI_PATH))
+		hdri_sky_material.set_shader_parameter("night_panorama", load(NIGHT_HDRI_PATH))
+		hdri_sky_material.set_shader_parameter("sky_yaw", 2.15)
+		sky.sky_material = hdri_sky_material
+	else:
+		sky.sky_material = sky_material
+
 	environment.sky = sky
 	environment.background_mode = Environment.BG_SKY
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	if RenderingServer.get_current_rendering_method()=="forward_plus":
+	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
+	environment.tonemap_exposure = 1.0
+
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
 		environment.ssao_enabled = true
-		environment.ssao_radius = 0.34
-		environment.ssao_intensity = 2.1
+		environment.ssao_radius = 0.56
+		environment.ssao_intensity = 1.65
+		environment.ssao_power = 1.45
+		environment.ssil_enabled = true
+		environment.ssil_radius = 2.4
+		environment.ssil_intensity = 0.40
+		environment.glow_enabled = true
+		environment.glow_strength = 0.85
+		environment.glow_hdr_threshold = 1.18
+		environment.fog_enabled = true
+
 	world.environment = environment
 	add_child(world)
 	add_child(sun)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 38
+	sun.directional_shadow_max_distance = 55.0
+	sun.shadow_blur = 1.5
+
 	tube_glass.emission_enabled = true
-	tube_glass.emission = Color("fff3d3")
-	tube_glass.albedo_color = Color("e1e0d2")
+	tube_glass.emission = Color("f7faff")
+	tube_glass.albedo_color = Color("eff2f5")
 	window_glass.emission_enabled = true
-	window_glass.emission = Color("ffb36a")
+	window_glass.emission = Color("ffc680")
 	window_glass.albedo_color = Color("495b5b")
 	window_glass.roughness = 0.22
 	set_minutes(START_MINUTE)
 
+
 func advance(dt: float) -> void:
-	var next_minute := fposmod(minutes + dt*rate,1440.0)
+	var next_minute := fposmod(minutes + dt * rate, 1440.0)
 	# Updating the sky invalidates its reflection map. Sub-minute clock ticks
 	# keep the transition smooth without rebuilding it every physics frame.
-	if floori(next_minute*2.0) != floori(minutes*2.0):
+	if floori(next_minute * 2.0) != floori(minutes * 2.0):
 		set_minutes(next_minute)
 	else:
 		minutes = next_minute
 
+
 func set_minutes(value: float) -> void:
-	minutes = fposmod(value,1440.0)
-	var hour := minutes/60.0
-	var elevation := sin((hour-7.0)*TAU/24.0)
-	var daylight := smoothstep(-0.12,0.40,elevation)
-	var twilight := 1.0-smoothstep(0.01,0.52,absf(elevation))
-	var practical := 1.0-smoothstep(-0.03,0.29,elevation)
-	sun.rotation_degrees = Vector3(-rad_to_deg(asin(elevation)),(hour-13.0)*15.0,0)
-	sun.light_energy = 1.15*smoothstep(-0.02,0.27,elevation)
-	sun.light_color = Color("fff0d1").lerp(Color("ffad73"),twilight)
-	environment.ambient_light_color = Color("8491ac").lerp(Color("e1e7e9"),daylight)
-	environment.ambient_light_energy = lerpf(0.24,0.81,daylight)
-	sky_material.sky_top_color = Color("111b32").lerp(Color("6087ad"),daylight)
-	sky_material.sky_horizon_color = Color("243046").lerp(Color("d6e2e5"),daylight).lerp(Color("e3a27f"),twilight*0.60)
-	sky_material.ground_horizon_color = sky_material.sky_horizon_color
-	tube_glass.emission_energy_multiplier = 0.15+1.8*practical
-	window_glass.emission_energy_multiplier = 0.02+0.67*practical
+	minutes = fposmod(value, 1440.0)
+	var hour := minutes / 60.0
+	var elevation := sin((hour - 7.0) * TAU / 24.0)
+	var daylight := smoothstep(-0.14, 0.42, elevation)
+	var twilight := 1.0 - smoothstep(0.01, 0.50, absf(elevation))
+	var practical := 1.0 - smoothstep(-0.04, 0.30, elevation)
+	var night_mix := clampf(1.0 - smoothstep(-0.34, 0.04, elevation), 0.0, 1.0)
+	var afternoon_mix := clampf(smoothstep(0.06, 0.52, elevation), 0.0, 1.0)
+
+	# Keep sun pitch gently readable during dusk before fading smoothly into moonlight at night
+	var sun_pitch := lerpf(-28.0, -maxf(12.0, rad_to_deg(asin(clampf(elevation, 0.0, 1.0)))), afternoon_mix)
+	var sun_yaw := lerpf(24.0, (hour - 13.0) * 15.0, afternoon_mix)
+	sun.rotation_degrees = Vector3(sun_pitch, sun_yaw, 0.0)
+	sun.light_energy = lerpf(0.04, 1.05, smoothstep(-0.10, 0.45, elevation)) + 0.22 * twilight * (1.0 - night_mix)
+	sun.light_color = Color("fff2dc").lerp(Color("ffd09e"), twilight).lerp(Color("7d98c8"), night_mix)
+
+	if hdri_sky_material != null:
+		hdri_sky_material.set_shader_parameter("night_mix", night_mix)
+		hdri_sky_material.set_shader_parameter("afternoon_mix", afternoon_mix)
+		hdri_sky_material.set_shader_parameter("dusk_exposure", lerpf(0.32, 0.48, afternoon_mix))
+		hdri_sky_material.set_shader_parameter("night_exposure", 0.58)
+	else:
+		sky_material.sky_top_color = Color("0d162a").lerp(Color("5d87b8"), daylight)
+		sky_material.sky_horizon_color = Color("1b273d").lerp(Color("ccdbe6"), daylight).lerp(Color("dfa886"), twilight * 0.45)
+		sky_material.ground_horizon_color = sky_material.sky_horizon_color
+
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if night_mix < 0.7 else Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_sky_contribution = lerpf(0.86, 0.45, night_mix)
+	environment.ambient_light_color = Color("2a3752").lerp(Color("8ea6c4"), 1.0 - night_mix).lerp(Color("dce6ee"), afternoon_mix)
+	environment.ambient_light_energy = lerpf(0.28, 0.46, afternoon_mix) * lerpf(1.0, 0.85, night_mix)
+	environment.tonemap_exposure = lerpf(1.00, 1.06, night_mix)
+	environment.glow_intensity = lerpf(0.24, 0.46, night_mix)
+	environment.glow_bloom = lerpf(0.08, 0.16, night_mix)
+	environment.fog_density = lerpf(0.0018, 0.0034, night_mix)
+	environment.fog_light_color = Color("162034").lerp(Color("90a8c4"), 1.0 - night_mix).lerp(Color("b8cadb"), afternoon_mix)
+
+	# Interior cool-clean fluorescent tubes stay bright & crisp at dusk/night so roti crust and paper order tickets read clearly
+	tube_glass.emission_energy_multiplier = 0.25 + 1.85 * practical
+	window_glass.emission_energy_multiplier = 0.04 + 0.52 * practical
 	for tube in tubes:
-		tube.light_energy = 0.20 + 2.2*practical
+		tube.light_color = Color("fff6e8").lerp(Color("f5f9ff"), 0.45 * practical)
+		tube.light_energy = 0.45 + 1.95 * practical
+
+	for cb in listeners:
+		if cb.is_valid():
+			cb.call(minutes, practical)
+
 
 func clock_text() -> String:
-	return "%02d:%02d" % [floori(minutes/60.0),floori(minutes)%60]
+	return "%02d:%02d" % [floori(minutes / 60.0), floori(minutes) % 60]
