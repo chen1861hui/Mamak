@@ -38,6 +38,9 @@ var next_ticket := 1
 var next_uid := 1
 var till_turns := 0
 var arrival_timer := 0.0
+# Two people reaching for the sign at once should not flip it straight back.
+const SIGN_COOLDOWN := 1.5
+var sign_cooldown := 0.0
 var wallet_sen := START_WALLET_SEN
 var revenue_sen := 0
 var spend_sen := 0
@@ -128,6 +131,7 @@ func announce(message: String) -> void:
 # ---- simulation (host only) ----
 
 func tick(dt: float) -> void:
+	sign_cooldown = maxf(0.0,sign_cooldown-dt)
 	if bankrupt:
 		return
 	delivery.tick(dt)
@@ -325,6 +329,9 @@ func buy_crate() -> String:
 func toggle_sign() -> String:
 	if closed:
 		return ""
+	if sign_cooldown > 0.0:
+		return "挂牌刚被翻过（现在是 %s）。" % ("BUKA" if open else "TUTUP")
+	sign_cooldown = SIGN_COOLDOWN
 	if open:
 		open = false
 		refresh()

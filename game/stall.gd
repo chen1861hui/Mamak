@@ -834,9 +834,12 @@ func _use() -> void:
 				_tell(service.buy_crate())
 		"sign":
 			if service:
+				var was_open := service.open
 				var message := service.toggle_sign()
-				if message!="":
+				if service.open != was_open:
 					announce(message)
+				elif message!="":
+					_tell(message)
 		"bowl":
 			if hand=="crate" and service:
 				var message := service.pour_crate(actor.stock)

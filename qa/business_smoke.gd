@@ -258,6 +258,13 @@ func limits():
 	shop.start.pressed.emit()
 	await bot.frames(3)
 	var s = shop.service
+	await bot.stand(bot.SIGN_STAND,s.sign_board.global_position)
+	await bot.press()
+	await bot.press()
+	check(s.open and shop.notice.contains("刚被翻过"),"a second press right after a flip does not flip the sign back")
+	await bot.frames(100)
+	await bot.press()
+	check(not s.open,"after the pause the sign flips again")
 	await bot.stand(Vector3(-3.9,0.87,-1.75),s.computer.global_position)
 	for i in range(3):
 		await bot.press()

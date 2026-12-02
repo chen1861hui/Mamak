@@ -204,7 +204,8 @@ func front_step() -> String:
 		await stand(Vector3(-3.9,0.87,-1.75),s.computer.global_position)
 		await press()
 		return _do("order crate")
-	if not s.opened_today and s.bowl_stock > 0 and not s.past_closing():
+	# The host opens the shop; a friend's stale view would flip it straight back.
+	if not networked and not s.opened_today and s.bowl_stock > 0 and not s.past_closing():
 		await stand(SIGN_STAND,s.sign_board.global_position)
 		await press()
 		return _do("flip BUKA")
