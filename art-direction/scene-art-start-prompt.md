@@ -1,3 +1,5 @@
+> 这是选图前的历史 prompt。用户现已选择 V3 城市街角店屋；接手当前版本请查阅 [场景美术更新](../HANDOVER.md#场景美术更新) 和 [V3 布局](layout-v3.md)。
+
 你接手的是 Kedai Mamak 的 Godot 4.7.2 场景美术。Windows 工作树在 `C:\Users\pc\orca\workspaces\Mamak Game\scene-art`，分支是 `scene-art`。先读工作树里的 `art-direction/scene-art-handoff.md`，其中有现状、修改范围、不可改的节点与碰撞体、截图路径和验收命令。
 
 **先确认美术方向。** 协调者正准备四组概念图。只有在用户或协调者明确给出已选方向及选中图后，才开始修改模型、材质、灯光或资源。如果本条消息还没附选图，可以读代码、看参考图和已有六张 before，然后停在选图环节。不要自行从候选图或旧参考里选一个开工。
