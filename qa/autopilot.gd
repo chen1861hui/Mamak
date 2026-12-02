@@ -5,14 +5,14 @@ extends RefCounted
 # would: "front" buys, carries, opens, takes orders, runs plates and collects;
 # "kitchen" kneads, grills and leaves cooked roti on the pass; "all" does both.
 const Stage = preload("res://diner.gd").Stage
+const Layout = preload("res://layout_v3.gd")
 const PASS_SPOTS := [Vector3(-1.72,1.0,-0.13), Vector3(-1.30,1.0,0.22), Vector3(-2.10,1.0,0.25)]
 const PREP_SPOTS := [Vector3(2.1,1.0,-0.13), Vector3(1.55,1.0,-0.13), Vector3(1.55,1.0,0.30)]
 const BOWL := Vector3(2.65,1.12,0.26)
 const STACK := Vector3(-2.55,1.08,0.24)
 const SINK_STAND := Vector3(3.9,0.87,-1.75)
-const TABLE_X := {1:-2.15, 2:2.15}
-# The cashier's corner: clear of the till queue, in reach of the door sign.
-const SIGN_STAND := Vector3(-4.72,0.87,4.6)
+const TILL_STAND := Layout.TILL_STAND
+const SIGN_STAND := Layout.SIGN_STAND
 var tree: SceneTree
 var shop
 var role := "all"
@@ -185,12 +185,12 @@ func front_step() -> String:
 	var s = shop.service
 	for g in guests_in([Stage.PAYMENT]):
 		if g.position.is_equal_approx(s.TILL_SPOT):
-			await stand(Vector3(-4.72,0.87,4.5),s.till.to_global(Vector3(0,0.79,0)))
+			await stand(TILL_STAND,s.till.to_global(Vector3(0,0.79,0)))
 			await press()
 			return _do("collect #%03d" % g.number)
 	for g in guests_in([Stage.GREETING,Stage.HEARD]):
-		var seat: Vector3 = s.SEATS[g.table][0]
-		await stand(Vector3(seat.x,0.87,1.22),Vector3(seat.x,0.99,seat.z))
+		var spec: Dictionary = Layout.TABLES[g.table]
+		await stand(spec.stand,spec.seat + Vector3(0,1.02,0))
 		await press()
 		return _do("order from table %d" % g.table)
 	if not guests_in([Stage.CARRY_NOTE]).is_empty():
@@ -225,23 +225,17 @@ func front_step() -> String:
 			return _do("take clean plate")
 	# A guest waits at the door while every table still has dirty plates.
 	if not guests_in([Stage.QUEUE]).is_empty() and s.free_table()==0:
-		for number in [1,2]:
+		for number in Layout.active_table_numbers():
 			if s.guest_at_table(number)==null and not shop.table_dishes(number).is_empty():
 				var plate: Node3D = shop.table_dishes(number)[0]
-				await stand(Vector3(plate.global_position.x,0.87,1.15),plate.global_position)
+				await stand(Layout.TABLES[number].stand,plate.global_position)
 				await press()
 				return _do("clear table %d" % number)
-	# Stack ran out: fetch a dirty plate so it can be washed.
-	if s.plate_stock == 0 and not shop.dishwash.has_plate:
-		for d in dishes("dirty"):
-			var from := Vector3(d.global_position.x,0.87,1.15 if d.global_position.z > 1.2 else -1.55)
-			await stand(from,d.global_position)
-			await press()
-			return _do("fetch dirty plate for sink")
+	# Stack ran out or front worker is free to clear a finished table and wash.
 	var crates := dishes("crate")
 	if s.bowl_stock <= 1 and not crates.is_empty():
 		var crate: Node3D = crates[0]
-		var from := Vector3(crate.global_position.x,0.87,crate.global_position.z-1.1)
+		var from := Vector3(crate.global_position.x,0.87,crate.global_position.z-0.95)
 		if crate.global_position.y > 0.6:
 			from = Vector3(crate.global_position.x,0.87,-1.55)
 		await stand(from,crate.global_position)
@@ -256,6 +250,19 @@ func front_step() -> String:
 		await stand(SIGN_STAND,s.sign_board.global_position)
 		await press()
 		return _do("flip BUKA")
+	if (s.plate_stock == 0 or not dishes("dirty").is_empty()) and not shop.dishwash.has_plate:
+		for number in Layout.active_table_numbers():
+			if s.guest_at_table(number)==null and not shop.table_dishes(number).is_empty():
+				var plate: Node3D = shop.table_dishes(number)[0]
+				if plate.get_meta("item") == "dirty":
+					await stand(Layout.TABLES[number].stand,plate.global_position)
+					await press()
+					return _do("clear table %d" % number)
+		for d in dishes("dirty"):
+			var from := Vector3(d.global_position.x,0.87,-1.55) if d.global_position.z < 1.2 else Vector3(d.global_position.x,0.87,d.global_position.z-1.05)
+			await stand(from,d.global_position)
+			await press()
+			return _do("fetch dirty plate for sink")
 	return ""
 
 func kitchen_step() -> String:
@@ -306,12 +313,13 @@ func pass_roti() -> Node3D:
 	return null
 
 func serve(table: int) -> String:
-	var x: float = TABLE_X[table]
-	var aim := Vector3(x-0.3,0.8,2.35)
+	var spec: Dictionary = Layout.TABLES[table]
+	var tbl: Node3D = shop.tables[table]
+	var local_aim := Vector3(-0.30, 0.40, 0.0)
 	for d in shop.table_dishes(table):
-		if d.global_position.x < x:
-			aim = Vector3(x+0.3,0.8,2.35)
-	await stand(Vector3(x,0.87,1.15),aim)
+		if tbl.to_local(d.global_position).x < 0.0:
+			local_aim = Vector3(0.30, 0.40, 0.0)
+	await stand(spec.stand,tbl.to_global(local_aim))
 	await press()
 	return _do("serve table %d" % table)
 

@@ -13,10 +13,10 @@
 | 环节 | 当前实机行为 |
 | --- | --- |
 | 开档 | 「第一天 · 从采购开始营业」。有存档时变成「继续营业 · 第 N 天 hh:mm · 钱箱 RM x」，下方可「放弃存档 · 重新从第一天开始」。「自由练习 · 铁板」仍无限面料、不存档。 |
-| 采购与送货 | 厨房左后角木桌上的采购电脑，E 订一箱面料（6 份 RM 4.80），屏幕显示余额和在途箱数，最多 4 箱在途。约 11 秒备货后蓝色小货车沿门前小巷开来，穿黄衫的 abang 逐箱搬到店门口空地，再开走。 |
+| 采购与送货 | 厨房左后角木桌上的采购电脑，E 订一箱面料（6 份 RM 4.80），屏幕显示余额和在途箱数，最多 4 箱在途。约 11 秒备货后蓝色小货车沿店后**后巷（Service Lane）**开来，穿黄衫的 abang 从后门外逐箱卸货，再开走；玩家可从厨房右后角**后门**走到后巷搬箱。 |
 | 搬箱与库存 | 面料箱可以搬起（走得慢一些）、放地上或台面、交给朋友。拿着箱子对准面料碗按 E 全部倒入，碗里面团球随存量显示。碗空时取料会提示去订货。 |
-| 开门 | 入口上方的 BUKA/TUTUP 挂牌，站在收银柜后侧按 E 翻。翻到 BUKA 才来客。翻过之后 1.5 秒内再按无效，避免两人同时伸手把牌翻回去（四人测试里真的发生过）。 |
-| 接单到收款 | 两张桌，客人选干净的空桌坐下；桌上有脏盘就在门口等位，HUD 提示收走去水槽。听单、记单、夹单（单夹同时显示多张单）、揉面、甩饼、煎两面、直接拿或装盘送桌。送错桌或该桌还没夹单都会保留手里的饼。吃完的客人留下脏盘子并到 BAYAR 排队，收银员在屏幕一侧收款，后来的客人排在后面再上前。 |
+| 开门 | 主街入口靠近收银柜台上方挂着 BUKA/TUTUP 挂牌，站在收银柜后侧（员工通道 `x=-5.35`）按 E 翻。翻到 BUKA 才来客。翻过之后 1.5 秒内再按无效，避免两人同时伸手把牌翻回去（四人测试里真的发生过）。 |
+| 店面与接单收款 | V3 街角两层店屋尽头铺位（室内 12.0 m × 9.6 m，主街 +Z 与支街 +X 两面方柱敞开，外围 L 形五脚基，左侧相邻 FARMASI / KEDAI RUNCIT 实墙；左侧沿墙由后向前依次为拉茶饮品台、咖喱展柜与 BAYAR 收银柜，背面保留 1.05 m 员工通道）。8 张可用餐桌（室内 01–06、五脚基 07–08），支街雨棚下预留 3 张未开放扩建桌（09–11，锁定）。客人从主街与支街两面进店，桌上有脏盘就在入口内侧等位，吃完留脏盘到 BAYAR 排队付款后从最近街道离店。坐标明细见 [art-direction/layout-v3.md](art-direction/layout-v3.md)。 |
 | 餐具与洗碗 | 盘叠有限（`PLATE_COUNT = 6`），可见盘数随库存增减；盘叠空了会提示去水槽洗盘（直接不带盘送饼仍允许）。脏盘子有明显油污，不能放回盘叠也不能装餐，可以手拿或暂放工作台。厨房右后角有水槽：拿脏盘按 E 放入，按键模式按 E 擦洗 3 次（含短暂间隔），手势模式按住左键左右来回擦洗（3 次 >40 px 换向），洗净按 E 取出干净盘子。水槽内的盘子和擦洗进度随存档与联机同步，朋友也能洗。 |
 | 客人耐心 | 第 1 天教学关闭，第 2 天起开启：门口等位 60 秒、入座待听单 45 秒、等餐（听单/记单/做餐共用）100 秒。等待中的客人头顶有绿→黄→红心情条（朋友同样可见）。已上餐或已在 BAYAR 排队的客人不会不付钱离开。超时客人按正常离店路线走出门、腾出桌位、从单夹撤单（再送该桌会被拒并提示），计入收档「流失」并向全员短提示；耐心值随客人存档与同步。 |
 | 收档 | 第一天 3 位教学客人，第 3 位进门后挂牌自动翻 TUTUP，最后一位离店即收档，时钟到 22:00。结算面板：服务人数、流失人数、营业额、采购支出、净额、钱箱、碗里/箱内/在途面料、盘叠干净/待洗脏盘、报废、台面剩余食物、桌上待收餐具、冷藏检查。 |
@@ -92,12 +92,13 @@ Godot 4.7.2 标准版，Windows x64，Forward+。打开 [project.godot](game/pro
 | [stall.gd](game/stall.gd) | 玩家输入、物品拿放与搬箱、火候、HUD、结算面板；`capture_state()`/`apply_shared()`/`restore_state()` 同时服务磁盘存档和网络快照。 |
 | [service.gd](game/service.gd) | 营业日的一切：钱箱、采购、面料碗、挂牌、客人调度、单夹、收银排队、收档、结业，以及可调数值。替代了旧的 first_order.gd。 |
 | [diner.gd](game/diner.gd)、[delivery.gd](game/delivery.gd) | 单个客人的状态、走位与耐心计时；货车与 abang 的动画完全由（阶段, 计时, 箱数, 落点）推出，所以存档和快照只存这几个数。 |
+| [layout_v3.gd](game/layout_v3.gd)、[layout-v3.md](art-direction/layout-v3.md) | V3 街角店屋单一坐标真源（12.0 m × 9.6 m 室内、方柱、五脚基、后门/后巷、01–08 可用桌、09–11 锁定雨棚扩建桌、双街入口与路线）与美术对接坐标表。 |
 | [dishwash.gd](game/dishwash.gd)、[guest_mood.gd](game/guest_mood.gd) | 右后角水槽模型与洗盘状态、脏盘油污外观、盘叠数量显示；等待客人头顶绿→黄→红心情条。 |
 | [shift_network.gd](game/shift_network.gd) | 2–4 号工位（`stations`）、按玩家 ID 认回工位、房主检查触点和物品 ID 后以该工位身份执行互动（含洗盘）；端口默认 UDP 27418，可通过 `MAMAK_PORT` 覆盖；快照 = `capture_state()` + 各人视角/在线/翻面动画，ZSTD 压缩后按工位发出。 |
 | [prep_dough.gd](game/prep_dough.gd)、[shift_worker.gd](game/shift_worker.gd) | 面团折数与回弹；工位手持物（含面料箱份数）。 |
-| [stall_art.gd](game/stall_art.gd)、[stall_daylight.gd](game/stall_daylight.gd) | 模型（新增面料箱、面料碗存量球）和随时间变化的照明。 |
+| [stall_art.gd](game/stall_art.gd)、[stall_daylight.gd](game/stall_daylight.gd) | V3 街角店屋占位建筑几何、左墙展柜、11 张桌与随时间变化的照明。 |
 
-存档文件：`%APPDATA%\Godot\app_userdata\Kedai Mamak · 铁板试做\business-save.txt`（可读文本，`SAVE_VERSION = 1`）。测试用 `MAMAK_SAVE` 环境变量把存档指到别处，不会碰到玩家的存档。
+存档文件：`%APPDATA%\Godot\app_userdata\Kedai Mamak · 铁板试做\business-save.txt`（可读文本，`SAVE_VERSION = 2`）。因店面改为 V3 街角店屋布局，旧布局（`SAVE_VERSION = 1`）的存档会被明确拒绝并提示从第一天重新开档。测试用 `MAMAK_SAVE` 环境变量把存档指到别处，不会碰到玩家的存档。
 
 ```powershell
 # 从项目根目录；-Godot 指向本机控制台版编辑器（本机：$env:TEMP\mamak-godot-4.7.2\Godot_v4.7.2-stable_win64_console.exe）
@@ -107,4 +108,4 @@ godot --headless --path game --export-pack "Windows Desktop" ..\build\KedaiMamak
 powershell -ExecutionPolicy Bypass -File qa\regress.ps1 -Port 27419 -Pack build\KedaiMamak.pck -Log build\regress-release.log
 ```
 
-单项也可直接跑：`qa/stall_smoke.gd`（练习与出餐，`--order`、`--bare`、`--plate-later`）、`qa/business_smoke.gd`（`--day`、`--limits`、`--plates`、`--patience`、`--stop=<时刻>` 后接 `--resume=<时刻>`，含 `sink_half` 水槽洗到一半与 `patience_low` 客人耐心即将耗尽，加 `--crash` 改为杀进程）、`qa/coop_smoke.gd`（`--host --phase=1`、`--guest`、`--host --phase=2`，共享 `MAMAK_COOP_QA` 目录，可用 `MAMAK_PORT` 指定端口）、`qa/business_shots.gd`（非无头截图，设 `MAMAK_SHOTS`）。
+单项也可直接跑：`qa/stall_smoke.gd`（练习与出餐，`--order`、`--bare`、`--plate-later`）、`qa/business_smoke.gd`（`--day`、`--limits`、`--plates`、`--patience`、`--layout`、`--stop=<时刻>` 后接 `--resume=<时刻>`，含 `sink_half` 水槽洗到一半与 `patience_low` 客人耐心即将耗尽，加 `--crash` 改为杀进程）、`qa/coop_smoke.gd`（`--host --phase=1`、`--guest`、`--host --phase=2`，共享 `MAMAK_COOP_QA` 目录，可用 `MAMAK_PORT` 指定端口）、`qa/layout_shots.gd`（非无头俯视/街角截图，设 `MAMAK_SHOTS`）、`qa/business_shots.gd`（非无头截图，设 `MAMAK_SHOTS`）。

@@ -8,6 +8,7 @@ const WALK_SPEED := 1.15
 var uid := 0
 var number := 0
 var table := 0
+var entry := "main"
 var stage := Stage.QUEUE
 var eating_time := 0.0
 var patience := 0.0
@@ -63,13 +64,14 @@ func settle(yaw: float) -> void:
 	update_mood()
 
 func capture() -> Dictionary:
-	return {"uid":uid,"number":number,"table":table,"stage":stage,"eat":eating_time,"served":served_id,
+	return {"uid":uid,"number":number,"table":table,"entry":entry,"stage":stage,"eat":eating_time,"served":served_id,
 		"turn":till_turn,"path":path.duplicate(),"pos":position,"yaw":rotation.y,
 		"patience":patience,"patience_limit":patience_limit}
 
 func apply(state: Dictionary, animate_dt := 0.0) -> void:
 	number = state.number
 	table = state.table
+	entry = str(state.get("entry","main"))
 	stage = state.stage
 	eating_time = state.eat
 	patience = float(state.get("patience",0.0))

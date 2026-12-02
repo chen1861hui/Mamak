@@ -4,6 +4,7 @@ const Art = preload("res://stall_art.gd")
 const Service = preload("res://service.gd")
 const Diner = preload("res://diner.gd")
 const Dishwash = preload("res://dishwash.gd")
+const Layout = preload("res://layout_v3.gd")
 const READY := 4.0
 const BURN := 11.0
 const REACH := 3.2
@@ -12,7 +13,7 @@ const FLIP_SCOOP := 0.20
 const FLIP_LAND := 0.53
 const FLIP_TURNOVER := (FLIP_SCOOP + FLIP_LAND) / 2.0
 const GRILL_SURFACE := Vector3(0,0.505,0.06)
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
 const AUTOSAVE_INTERVAL := 1.0
 const WALK_SPEED := 3.1
 const CRATE_WALK_SPEED := 2.3
@@ -95,6 +96,7 @@ var service: Service
 var business := false
 var mirrored := false
 var save_file := "user://business-save.txt"
+var stale_save_notice := ""
 var autosave_left := AUTOSAVE_INTERVAL
 var save_now := false
 var started := false
@@ -200,7 +202,7 @@ func _build_hud() -> void:
 	_label(list,title,38)
 	title.text = "Kedai Mamak  /  开档"
 	_label(list,menu_text,20)
-	menu_text.text = "营业日：在后角电脑订面料，等 abang 送到门口，把箱子搬进来倒进面料碗。\n翻 BUKA 挂牌开门，接单、做 roti kosong、送桌，到 BAYAR 收款。\n营业中途退出会自动存档，下次从同一刻继续。\n\nWASD 移动　鼠标转头　E 交谈或操作\nF 自由摆放物品　R 旋转　左键确认　Esc 暂停\nT 预览一小时后的光线"
+	menu_text.text = "营业日：在后角电脑订面料，等 abang 送到后门，把箱子搬进来倒进面料碗。\n翻 BUKA 挂牌开门，接单、做 roti kosong、送桌，到 BAYAR 收款。\n营业中途退出会自动存档，下次从同一刻继续。\n\nWASD 移动　鼠标转头　E 交谈或操作\nF 自由摆放物品　R 旋转　左键确认　Esc 暂停\nT 预览一小时后的光线"
 	var mode := OptionButton.new()
 	list.add_child(mode)
 	mode.add_item("厨房操作　·　按键")
@@ -269,6 +271,8 @@ func _refresh_menu() -> void:
 	if saved.is_empty():
 		start.text = "第一天 · 从采购开始营业"
 		fresh.hide()
+		if stale_save_notice != "":
+			network.network_status.text = stale_save_notice
 	else:
 		var day_state: Dictionary = saved.service
 		start.text = "继续营业 · 第 %d 天 %s · 钱箱 RM %.2f" % [day_state.day,_clock_label(saved.clock),day_state.wallet/100.0]
@@ -467,8 +471,8 @@ func _physics_process(dt: float) -> void:
 	var speed := CRATE_WALK_SPEED if hand=="crate" else WALK_SPEED
 	player.velocity = Vector3(direction.x*speed,-2.3,direction.z*speed)
 	player.move_and_slide()
-	player.position.x = clampf(player.position.x,-7.8,7.8)
-	player.position.z = clampf(player.position.z,-2.7,8.8)
+	player.position.x = clampf(player.position.x,Layout.PLAYER_X_MIN,Layout.PLAYER_X_MAX)
+	player.position.z = clampf(player.position.z,Layout.PLAYER_Z_MIN,Layout.PLAYER_Z_MAX)
 	var query := PhysicsRayQueryParameters3D.create(cam.global_position,cam.global_position-cam.global_basis.z*REACH,1,[player.get_rid()])
 	hit = get_world_3d().direct_space_state.intersect_ray(query)
 	if network.is_guest() and pending!="" and pending!="place":
@@ -636,6 +640,8 @@ func _can_place(free: bool) -> bool:
 		return false
 	if tag=="table" and hand in ["mix","raw","crate","dirty"]:
 		return false
+	if tag=="table" and hit.collider.get_meta("locked",false) and hand not in ["meal","cooked"]:
+		return false
 	var p := _drop_point(free)
 	for prop in get_tree().get_nodes_in_group("counter_props"):
 		var rel: Vector3 = prop.to_local(p)
@@ -654,6 +660,9 @@ func _place() -> void:
 		return
 	var meal := hand in ["meal","cooked"]
 	var table_number := int(hit.collider.get_meta("table_number",0)) if _tag()=="table" else 0
+	if service and table_number and Layout.is_locked_table(table_number):
+		_tell(service.refuse_meal_reason(table_number))
+		return
 	if service and meal and table_number and not carried_served:
 		if _waiting_table(table_number)==null:
 			_tell(service.refuse_meal_reason(table_number))
@@ -718,6 +727,7 @@ func finish_meal(id: int) -> void:
 	dish.set_meta("eating",false)
 	if dish.get_meta("item")=="meal":
 		dish.set_meta("item","dirty")
+		dish.set_meta("served",false)
 		var old := dish.get_node_or_null("Item")
 		if old:
 			old.name = "OldItem"
@@ -736,7 +746,7 @@ func table_dishes(number: int) -> Array:
 		return found
 	for d in get_tree().get_nodes_in_group("dishes"):
 		var rel: Vector3 = table.to_local(d.global_position)
-		if absf(rel.x)<=0.8 and absf(rel.z)<=0.55 and rel.y>0.0 and rel.y<0.7:
+		if absf(rel.x)<=0.72 and absf(rel.z)<=0.50 and rel.y>0.0 and rel.y<0.7:
 			found.append(d)
 	return found
 
@@ -915,7 +925,7 @@ func _use() -> void:
 				_tell(message)
 			elif hand=="":
 				if service and not service.take_portion():
-					_tell("面料碗空了。到厨房后角电脑订货，或把门口的面料箱搬来倒入。")
+					_tell("面料碗空了。到厨房后角电脑订货，或走后门把面料箱搬来倒入。")
 					return
 				portions += 1
 				_set_hand("mix")
@@ -1085,7 +1095,11 @@ func _update_hud() -> void:
 				action = "E 装盘"
 			elif (hand=="cooked" and item=="dirty") or (hand=="dirty" and item=="cooked"):
 				action = "脏盘子不能装餐 · 去水槽洗"
-		"table": action = "E 放下" if hand in ["plate","meal","cooked"] else ""
+		"table":
+			if hit.collider.get_meta("locked",false):
+				action = "雨棚扩建区 · 暂未开放"
+			else:
+				action = "E 放下" if hand in ["plate","meal","cooked"] else ""
 		"grill":
 			if not bread:
 				action = "E 下锅" if hand=="raw" else ""
@@ -1305,11 +1319,15 @@ func save_business() -> void:
 		push_warning("Could not replace business save %s" % path)
 
 func read_save() -> Dictionary:
+	stale_save_notice = ""
 	if save_file=="" or not FileAccess.file_exists(save_file):
 		return {}
 	var data = str_to_var(FileAccess.get_file_as_string(save_file))
 	if data is Dictionary and data.get("version",0)==SAVE_VERSION and data.has("service") and not data.service.is_empty():
 		return data
+	if data is Dictionary and data.get("version",0)!=SAVE_VERSION:
+		stale_save_notice = "旧版店面布局的存档已不兼容（版本 %s ≠ %d），请重新从第一天开档。" % [str(data.get("version",0)),SAVE_VERSION]
+		_tell(stale_save_notice)
 	return {}
 
 func discard_save() -> void:

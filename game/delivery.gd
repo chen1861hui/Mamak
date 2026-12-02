@@ -4,6 +4,7 @@ extends Node3D
 # a short lead time, the drive up the lane, abang carrying each crate onto the
 # shop apron, then the drive away. Everything visible is derived from
 # (state, t, load, unloaded, spot) so a save or a network snapshot can resume it.
+const Layout = preload("res://layout_v3.gd")
 enum State { IDLE, LEAD, DRIVE_IN, UNLOAD, DRIVE_OUT }
 const LEAD_TIME := 11.0
 const DRIVE_TIME := 4.5
@@ -11,12 +12,11 @@ const CRATE_CYCLE := 3.0
 const WALK_OUT := 1.2
 const DROP_AT := 1.45
 const WALK_BACK := 1.4
-const LANE_Z := 9.5
-const STOP_X := 1.3
-const FAR_X := 20.0
+const LANE_Z := Layout.DELIVERY_LANE_Z
+const STOP_X := Layout.DELIVERY_STOP_X
+const FAR_X := Layout.DELIVERY_FAR_X
 const MAX_LOAD := 4
-const DROP_SPOTS := [Vector3(0.55,0,7.25),Vector3(1.25,0,7.25),Vector3(1.95,0,7.25),
-	Vector3(0.55,0,7.95),Vector3(1.25,0,7.95),Vector3(1.95,0,7.95),Vector3(-0.15,0,7.6),Vector3(2.65,0,7.6)]
+const DROP_SPOTS := Layout.DELIVERY_DROP_SPOTS
 var service
 var art
 var state := State.IDLE
@@ -24,7 +24,7 @@ var t := 0.0
 var pending := 0
 var load := 0
 var unloaded := 0
-var spot := Vector3(0.55,0,7.25)
+var spot := DROP_SPOTS[0]
 var truck := Node3D.new()
 var bed_crates: Array[Node3D] = []
 var abang
@@ -86,9 +86,9 @@ func eta() -> int:
 
 func status_text() -> String:
 	match state:
-		State.LEAD: return "abang 装车中 · 约 %d 秒到门口" % eta()
-		State.DRIVE_IN: return "abang 的货车开过来了"
-		State.UNLOAD: return "abang 正在卸货"
+		State.LEAD: return "abang 装车中 · 约 %d 秒到后门" % eta()
+		State.DRIVE_IN: return "abang 的货车开进后巷了"
+		State.UNLOAD: return "abang 正在后门卸货"
 		State.DRIVE_OUT: return "下一车约 %d 秒到" % eta() if pending>0 else ""
 	return ""
 
@@ -109,7 +109,7 @@ func tick(dt: float) -> void:
 				state = State.UNLOAD
 				t = 0.0
 				spot = _free_spot()
-				service.announce("abang 的货车到门口了，正在卸货。")
+				service.announce("abang 的货车到后巷了，正在后门卸货。")
 		State.UNLOAD:
 			var next_cycle := unloaded*CRATE_CYCLE
 			if unloaded < load and t - dt < next_cycle and t >= next_cycle:
@@ -120,7 +120,7 @@ func tick(dt: float) -> void:
 			if t >= load*CRATE_CYCLE:
 				state = State.DRIVE_OUT
 				t = 0.0
-				service.announce("货已卸在店门口。把面料箱搬进店，倒进面料碗。")
+				service.announce("货已卸在后门外。走后门搬进面料箱，倒进面料碗。")
 		State.DRIVE_OUT:
 			if t >= DRIVE_TIME:
 				load = 0
@@ -159,7 +159,7 @@ func _pose() -> void:
 	var aboard := load - unloaded - (1 if carrying else 0)
 	for i in range(bed_crates.size()):
 		bed_crates[i].visible = i < aboard
-	var tail := Vector3(STOP_X-0.9,0,8.65)
+	var tail := Layout.DELIVERY_TAIL
 	var stop := spot + (tail-spot).normalized()*0.42
 	var progress := 1.0
 	var stride := 0.0

@@ -5,6 +5,7 @@ extends Node3D
 # closing count. The host simulates it; guests mirror capture()/apply().
 const Diner = preload("res://diner.gd")
 const Delivery = preload("res://delivery.gd")
+const Layout = preload("res://layout_v3.gd")
 const PRICE_SEN := 200
 const CRATE_PRICE_SEN := 480
 const CRATE_PORTIONS := 6
@@ -20,16 +21,8 @@ const TUTORIAL_GAP := 5.0
 const NORMAL_GAP := 24.0
 const OPEN_MINUTE := 16*60 + 30
 const CLOSING_MINUTE := 22*60
-const DOOR := Vector3(-2.57,0,6.0)
-const STREET := Vector3(-2.57,0,8.7)
-const LOBBY := Vector3(-2.57,0,4.95)
-const TILL_SPOT := Vector3(-2.77,0,4.5)
-const TILL_QUEUE_STEP := Vector3(0.78,0,0)
-# Seat, seated heading, the aisle used to reach it and to leave it.
-const SEATS := {
-	1: [Vector3(-3.25,0,2.4), PI/2, [Vector3(-2.57,0,3.5), Vector3(-3.25,0,3.5)], [Vector3(-3.25,0,3.5)]],
-	2: [Vector3(3.25,0,2.4), -PI/2, [Vector3(-2.57,0,3.6), Vector3(3.25,0,3.6)], [Vector3(3.25,0,3.6)]],
-}
+const TILL_SPOT := Layout.TILL_SPOT
+const TILL_QUEUE_STEP := Layout.TILL_QUEUE_STEP
 
 var shop
 var art
@@ -72,7 +65,7 @@ func build(owner_shop, shop_art, grill: Node3D) -> void:
 	delivery.build(self,art)
 	var green: Material = art.material("31564b")
 	var steel: Material = art.material("a2aaa7",0.45,0.36)
-	till = art.surface(self,Vector3(-3.72,0.49,4.5),Vector3(1.3,0.98,0.70),"till")
+	till = art.surface(self,Layout.TILL_POS,Layout.TILL_SIZE,"till")
 	till.rotation.y = PI/2
 	art.box(till,Vector3.ZERO,Vector3(1.25,0.94,0.63),green)
 	art.box(till,Vector3(0,0.49,0),Vector3(1.30,0.045,0.70),steel)
@@ -104,11 +97,11 @@ func build(owner_shop, shop_art, grill: Node3D) -> void:
 	refresh()
 
 func _build_sign(steel: Material) -> void:
-	# Hangs in the entrance bay above the cashier's aisle: read from the street,
+	# Hangs at the main-street entrance near the till: read from the street,
 	# flipped by whoever stands behind BAYAR.
-	sign_board = art.surface(self,Vector3(-4.25,2.12,5.45),Vector3(0.50,0.28,0.05),"sign")
+	sign_board = art.surface(self,Layout.SIGN_POS,Vector3(0.50,0.28,0.05),"sign")
 	for x in [-0.17,0.17]:
-		art.box(sign_board,Vector3(x,0.37,0),Vector3(0.008,0.46,0.008),steel)
+		art.box(sign_board,Vector3(x,0.58,0),Vector3(0.008,0.88,0.008),steel)
 	art.box(sign_board,Vector3.ZERO,Vector3(0.50,0.28,0.03),art.material("efe3c4"))
 	for side in [1,-1]:
 		var word: Label3D = art.sign_text(sign_board,Vector3(0,0,side*0.017),"TUTUP",0.0024,Color("a33a2c"))
@@ -200,8 +193,11 @@ func _spawn() -> void:
 	next_uid += 1
 	g.number = next_ticket
 	next_ticket += 1
-	g.position = STREET
-	g.path = [DOOR, LOBBY]
+	var entry_key := "main" if spawned % 2 == 0 else "side"
+	var entry_spec: Dictionary = Layout.ENTRIES[entry_key]
+	g.entry = entry_key
+	g.position = entry_spec.spawn
+	g.path = entry_spec.path.duplicate()
 	g.stage = Diner.Stage.QUEUE
 	spawned += 1
 	arrival_timer = 0.0
@@ -215,12 +211,14 @@ func _make_guest(uid: int):
 	return g
 
 func free_table() -> int:
-	for number in SEATS:
+	for number in Layout.active_table_numbers():
 		if table_free(number):
 			return number
 	return 0
 
 func table_free(number: int) -> bool:
+	if Layout.is_locked_table(number) or not Layout.TABLES.has(number):
+		return false
 	for g in guests:
 		if g.table == number and g.stage >= Diner.Stage.ARRIVING and g.stage <= Diner.Stage.EATING:
 			return false
@@ -243,18 +241,12 @@ func stage_patience(g) -> float:
 
 func _walk_out(g) -> void:
 	var old_table: int = g.table
-	var was_seated: bool = g.seated()
 	walked_out += 1
 	g.table = 0
 	g.patience = 0.0
 	g.patience_limit = 0.0
 	g.stage = Diner.Stage.LEAVING
-	if was_seated and SEATS.has(old_table):
-		g.path = SEATS[old_table][3].duplicate()
-		g.path.append(DOOR)
-		g.path.append(STREET)
-	else:
-		g.path = [DOOR, STREET]
+	g.path = Layout.walkout_path(old_table, g.entry)
 	g.settle(g.rotation.y)
 	if old_table > 0:
 		announce("#%03d（%02d 桌）等太久走了。" % [g.number, old_table])
@@ -268,19 +260,19 @@ func _tick_guest(g, dt: float) -> void:
 				var number := free_table()
 				if number:
 					g.table = number
-					g.path = SEATS[number][2].duplicate()
-					g.path.append(SEATS[number][0])
+					g.path = Layout.TABLES[number].to_seat.duplicate()
 					g.patience = 0.0
 					g.patience_limit = 0.0
 					g.stage = Diner.Stage.ARRIVING
 				else:
-					g.settle(PI)
+					var wait_yaw: float = Layout.ENTRIES.get(g.entry, Layout.ENTRIES.main).wait_yaw
+					g.settle(wait_yaw)
 		Diner.Stage.ARRIVING:
 			if g.walk(dt):
 				g.stage = Diner.Stage.GREETING
 				g.patience = 0.0
 				g.patience_limit = stage_patience(g)
-				g.settle(SEATS[g.table][1])
+				g.settle(Layout.TABLES[g.table].seat_yaw)
 		Diner.Stage.EATING:
 			g.eating_time += dt
 			if g.eating_time >= EAT_TIME:
@@ -289,8 +281,7 @@ func _tick_guest(g, dt: float) -> void:
 				till_turns += 1
 				g.till_turn = till_turns
 				g.stage = Diner.Stage.WALK_TO_TILL
-				g.path = SEATS[g.table][3].duplicate()
-				g.path.append(_till_spot(g))
+				g.path = Layout.path_to_till(g.table, _till_spot(g))
 				g.settle(g.rotation.y)
 		Diner.Stage.WALK_TO_TILL:
 			if g.walk(dt):
@@ -346,9 +337,12 @@ func out_of_business() -> bool:
 
 func _summary() -> Dictionary:
 	var crates: int = shop.crate_portions()
+	var table_dirty := 0
+	for number in Layout.active_table_numbers():
+		table_dirty += shop.table_dishes(number).size()
 	return {"day":day,"served":paid_today,"walked_out":walked_out,"revenue":revenue_sen,"spend":spend_sen,"wallet":wallet_sen,
 		"bowl":bowl_stock,"crate_portions":crates,"transit":delivery.in_transit(),"lost":shop.lost-lost_at_open,
-		"leftovers":shop.leftover_food(),"dirty":shop.table_dishes(1).size()+shop.table_dishes(2).size(),
+		"leftovers":shop.leftover_food(),"dirty":table_dirty,
 		"clean_plates":plate_stock,"dirty_plates":shop.dirty_plate_count()}
 
 func start_next_day() -> void:
@@ -382,7 +376,7 @@ func buy_crate() -> String:
 	spend_sen += CRATE_PRICE_SEN
 	delivery.order(1)
 	refresh()
-	return "已订 1 箱面料（%d 份）· −RM %.2f · 约 %d 秒后送到门口" % [CRATE_PORTIONS,CRATE_PRICE_SEN/100.0,delivery.eta()]
+	return "已订 1 箱面料（%d 份）· −RM %.2f · 约 %d 秒后送到后门" % [CRATE_PORTIONS,CRATE_PRICE_SEN/100.0,delivery.eta()]
 
 func toggle_sign() -> String:
 	if closed:
@@ -476,6 +470,8 @@ func accept_meal(table_number: int, dish: StaticBody3D) -> bool:
 	return false
 
 func refuse_meal_reason(table_number: int) -> String:
+	if Layout.is_locked_table(table_number):
+		return "%02d 桌属于雨棚扩建区，暂未开放。" % table_number
 	var g = guest_at_table(table_number)
 	if g == null:
 		return "%02d 桌没有等餐的客人。" % table_number
@@ -511,7 +507,7 @@ func collect(viewpoint: Vector3) -> String:
 	revenue_sen += PRICE_SEN
 	paid_today += 1
 	g.stage = Diner.Stage.LEAVING
-	g.path = [DOOR, STREET]
+	g.path = Layout.TILL_EXIT_PATH.duplicate()
 	refresh()
 	return "#%03d · %02d 桌已付款 · +RM %.2f" % [g.number,g.table,PRICE_SEN/100.0]
 
@@ -576,7 +572,7 @@ func objective() -> String:
 			return _guest_line(guests[0])
 		return "到厨房后角的采购电脑，按 E 订一箱面料（RM %.2f）" % (CRATE_PRICE_SEN/100.0)
 	if crates > 0 and bowl_stock <= 0:
-		return "把门口的面料箱搬进店，对准面料碗按 E 倒入"
+		return "去后门把面料箱搬进店，对准面料碗按 E 倒入"
 	if not opened_today:
 		return "到门口把挂牌翻到 BUKA，开门迎客"
 	if not guests.is_empty():
