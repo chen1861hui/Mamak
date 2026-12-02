@@ -53,6 +53,8 @@ func run():
 		await limits()
 	elif "--plates" in OS.get_cmdline_user_args():
 		await plates_and_washing()
+	elif "--patience" in OS.get_cmdline_user_args():
+		await patience_checks()
 	else:
 		await full_days()
 	finish()
@@ -77,15 +79,33 @@ func checkpoint_reached(name: String) -> bool:
 		"paid": return not bot.guests_in([Stage.LEAVING]).is_empty() and s.paid_today == 1
 		"sink_half": return shop.dishwash.has_plate and shop.dishwash.scrubs == 1 and shop.dishwash.remaining <= 0.0
 		"day2": return s.day == 2 and s.opened_today and s.spawned >= 1 and not s.closed
+		"patience_low":
+			if s.day != 2:
+				return false
+			for g in s.guests:
+				if g.stage == Stage.GREETING and g.patience_limit > 0.0 and g.patience >= g.patience_limit - 3.0:
+					return true
+			return false
 	return false
 
 func stop_at(name: String):
 	shop.start.pressed.emit()
 	await bot.frames(3)
-	if name == "day2":
+	if name in ["day2","patience_low"]:
 		await play_day_one()
 		shop._summary_continue()
-	var reached: bool = await bot.run_until(checkpoint_reached.bind(name),60000)
+	var reached := false
+	if name == "patience_low":
+		# Open day 2, let the first diner sit down, then leave them waiting until ~3 s remain.
+		var seated: bool = await bot.run_until(func(): return not bot.guests_in([Stage.GREETING]).is_empty(),30000)
+		if seated:
+			for i in range(4000):
+				if checkpoint_reached(name):
+					reached = true
+					break
+				await bot.frames(1)
+	else:
+		reached = await bot.run_until(checkpoint_reached.bind(name),60000)
 	check(reached,"reached checkpoint " + name)
 	if not reached:
 		return
@@ -142,7 +162,7 @@ func resume_from(name: String):
 		check(s.delivery.state == e_service.delivery.state and near(s.delivery.t,e_service.delivery.t),"delivery truck phase restored")
 		for g in e_service.guests:
 			var live = s.guest_by_uid(g.uid)
-			check(live != null and live.stage == g.stage and near(live.position,g.pos) and live.table == g.table and live.number == g.number,"guest #%03d restored in stage %s" % [g.number,Stage.keys()[g.stage]])
+			check(live != null and live.stage == g.stage and near(live.position,g.pos) and live.table == g.table and live.number == g.number and near(live.patience,float(g.get("patience",0.0))) and near(live.patience_limit,float(g.get("patience_limit",0.0))),"guest #%03d restored in stage %s (patience %.1f/%.0f)" % [g.number,Stage.keys()[g.stage],live.patience if live else -1.0,live.patience_limit if live else 0.0])
 	await bot.frames(2)
 	# After a hard kill only money-bearing events are guaranteed to the frame;
 	# the rest is up to one autosave old, so skip the frame-exact follow-ups.
@@ -185,7 +205,26 @@ func resume_from(name: String):
 			await bot.stand(bot.SINK_STAND,shop.dishwash.aim_point())
 			await bot.press()
 			check(shop.dishwash.scrubs == 2,"same plate continues scrubbing from 1 to 2")
-	if name == "day2":
+		"patience_low":
+			var waiting = bot.guests_in([Stage.GREETING])
+			check(not waiting.is_empty() and waiting[0].mood.mood_state == "red","impatient diner restored in red mood")
+			var impatient = waiting[0] if not waiting.is_empty() else null
+			var impatient_uid: int = impatient.uid if impatient else 0
+			var impatient_table: int = impatient.table if impatient else 0
+			var box_before: int = s.wallet_sen
+			await bot.frames(300)
+			var after_impatient = s.guest_by_uid(impatient_uid)
+			var taken_by_next: bool = s.guests.any(func(other): return other.uid != impatient_uid and other.table == impatient_table)
+			check(s.walked_out >= 1 and (after_impatient == null or after_impatient.stage == Stage.LEAVING),"impatient diner runs out of patience after resume and walks out")
+			check(impatient_table > 0 and (s.table_free(impatient_table) or taken_by_next),"walked-out diner freed table %d" % impatient_table)
+			check(s.wallet_sen == box_before,"walk-out changed no money")
+	if name == "patience_low" and crash:
+		var waiting = bot.guests_in([Stage.GREETING])
+		check(not waiting.is_empty() and waiting[0].patience > s.PATIENCE_GREET - 6.0 and waiting[0].mood.mood_state == "red","hard-killed impatient diner restored close to walking out")
+		var box_before: int = s.wallet_sen
+		await bot.frames(360)
+		check(s.walked_out >= 1 and s.wallet_sen == box_before,"impatient diner still walks out after hard kill with no money change")
+	if name in ["day2","patience_low"]:
 		await finish_day_two()
 		return
 	await finish_day_one()
@@ -410,3 +449,81 @@ func plates_and_washing():
 	await bot.stand(Vector3(2.65,0.87,-1.55),cooked.global_position)
 	await bot.press()
 	check(shop.hand == "meal","clean plate from sink can plate cooked roti directly")
+
+func patience_checks():
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	var s = shop.service
+	# Day 1: patience is OFF. Leave first seated guest waiting past PATIENCE_GREET (45 s).
+	var seated: bool = await bot.run_until(func(): return not bot.guests_in([Stage.GREETING]).is_empty(),30000)
+	check(seated,"day 1 first guest seated")
+	var g1 = bot.guests_in([Stage.GREETING])[0]
+	await bot.frames(3000)
+	check(g1.stage == Stage.GREETING and g1.patience == 0.0 and g1.patience_limit == 0.0 and not g1.mood.visible and s.walked_out == 0,"day 1 patience is off: diner waits 50 s without leaving or showing mood")
+	await play_day_one()
+	shop._summary_continue()
+	await bot.frames(2)
+	check(s.day == 2 and s.patience_enabled(),"day 2 enables customer patience")
+	# Day 2: open shop, let first diner arrive and order, clip ticket, then let them time out.
+	var d2_seated: bool = await bot.run_until(func(): return not bot.guests_in([Stage.GREETING]).is_empty(),30000)
+	check(d2_seated,"day 2 guest seated")
+	var g = bot.guests_in([Stage.GREETING])[0]
+	var watched_uid: int = g.uid
+	var watched_table: int = g.table
+	check(g.patience_limit == s.PATIENCE_GREET and g.mood.visible and g.mood.mood_state == "green","day 2 seated diner starts with green mood and %ds greet limit" % int(s.PATIENCE_GREET))
+	# Take order and clip ticket; check patience switches to food limit (100 s) and carries across CARRY_NOTE -> COOKING.
+	await bot.run_until(func():
+		var live = s.guest_by_uid(watched_uid)
+		return live != null and live.stage == Stage.COOKING,2000)
+	var live_g = s.guest_by_uid(watched_uid)
+	var watched_num: int = live_g.number if live_g else 0
+	check(live_g != null and live_g.patience_limit == s.PATIENCE_FOOD and s.ticket.get_node("Paper").visible,"clipped order switches to %ds food patience and shows ticket" % int(s.PATIENCE_FOOD))
+	# Flip TUTUP while waiting so no second diner steals the table or overwrites the walk-out notice.
+	await bot.stand(bot.SIGN_STAND,s.sign_board.global_position)
+	if s.open:
+		await bot.press()
+	# Wait without serving watched_uid so we observe green -> yellow -> red -> walk-out.
+	var box_before: int = s.wallet_sen
+	var rev_before: int = s.revenue_sen
+	var seen_yellow := false
+	var seen_red := false
+	for i in range(6600):
+		var cur = s.guest_by_uid(watched_uid)
+		if cur == null or cur.stage == Stage.LEAVING:
+			break
+		if cur.mood.mood_state == "yellow":
+			seen_yellow = true
+		elif cur.mood.mood_state == "red":
+			seen_red = true
+		await bot.frames(1)
+	check(seen_yellow and seen_red,"mood indicator transitions green -> yellow -> red")
+	var after_g = s.guest_by_uid(watched_uid)
+	check(s.walked_out >= 1 and (after_g == null or after_g.stage == Stage.LEAVING),"guest walks out when food patience expires")
+	check(s.table_free(watched_table),"walked-out guest frees table %d" % watched_table)
+	check(not s.ticket.get_node("Ink").text.contains("#%03d" % watched_num),"walked-out guest ticket removed from clip")
+	check(s.wallet_sen == box_before and s.revenue_sen == rev_before,"walk-out changes no money")
+	check(shop.notice.contains("等太久"),"walk-out announces short notice to everyone")
+	# Serving a roti to the vacated table must be refused with a clear message.
+	shop._set_hand("meal")
+	var x: float = bot.TABLE_X[watched_table]
+	await bot.stand(Vector3(x,0.87,1.15),Vector3(x-0.3,0.8,2.35))
+	await bot.press()
+	check(shop.hand == "meal" and shop.notice.contains("没有等餐"),"roti served to vacated table is refused with clear message")
+	shop._set_hand("")
+	# Reopen BUKA before the leaving guest clears the street so a paying guest can arrive.
+	await bot.stand(bot.SIGN_STAND,s.sign_board.global_position)
+	if not s.open:
+		await bot.press()
+	# Guests who have been served and reach BAYAR never leave without paying (no dine-and-dash).
+	var paid_ready: bool = await bot.run_until(func(): return s._paying_guest() != null,60000)
+	check(paid_ready,"another day 2 guest served and waiting at BAYAR")
+	var payer = s._paying_guest()
+	await bot.frames(3900)
+	check(s._paying_guest() == payer and not payer.mood.visible,"guest waiting at BAYAR for 65 s never leaves without paying")
+	# Flip TUTUP, collect payment, close day 2 and verify 流失 count in closing summary.
+	await bot.stand(bot.SIGN_STAND,s.sign_board.global_position)
+	if s.open:
+		await bot.press()
+	var closed_ok: bool = await bot.run_until(func(): return s.closed,40000)
+	check(closed_ok,"day 2 closes cleanly after TUTUP")
+	check(s.summary.get("walked_out",0) >= 1 and shop.summary_text.text.contains("流失 %d 位" % s.summary.walked_out),"closing summary reports 流失 count (%d)" % s.summary.get("walked_out",0))

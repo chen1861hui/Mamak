@@ -13,6 +13,9 @@ const MAX_IN_TRANSIT := 4
 const PLATE_COUNT := 6
 const TUTORIAL_GUESTS := 3
 const EAT_TIME := 6.0
+const PATIENCE_QUEUE := 60.0
+const PATIENCE_GREET := 45.0
+const PATIENCE_FOOD := 100.0
 const TUTORIAL_GAP := 5.0
 const NORMAL_GAP := 24.0
 const OPEN_MINUTE := 16*60 + 30
@@ -46,6 +49,7 @@ var wallet_sen := START_WALLET_SEN
 var revenue_sen := 0
 var spend_sen := 0
 var paid_today := 0
+var walked_out := 0
 var lost_at_open := 0
 var bowl_stock := 0
 var plate_stock := PLATE_COUNT
@@ -222,6 +226,41 @@ func table_free(number: int) -> bool:
 			return false
 	return shop.table_dishes(number).is_empty()
 
+func patience_enabled() -> bool:
+	return day >= 2
+
+func stage_patience(g) -> float:
+	if not patience_enabled():
+		return 0.0
+	match g.stage:
+		Diner.Stage.QUEUE:
+			return PATIENCE_QUEUE if g.path.is_empty() else 0.0
+		Diner.Stage.GREETING:
+			return PATIENCE_GREET
+		Diner.Stage.HEARD, Diner.Stage.CARRY_NOTE, Diner.Stage.COOKING:
+			return PATIENCE_FOOD
+	return 0.0
+
+func _walk_out(g) -> void:
+	var old_table: int = g.table
+	var was_seated: bool = g.seated()
+	walked_out += 1
+	g.table = 0
+	g.patience = 0.0
+	g.patience_limit = 0.0
+	g.stage = Diner.Stage.LEAVING
+	if was_seated and SEATS.has(old_table):
+		g.path = SEATS[old_table][3].duplicate()
+		g.path.append(DOOR)
+		g.path.append(STREET)
+	else:
+		g.path = [DOOR, STREET]
+	g.settle(g.rotation.y)
+	if old_table > 0:
+		announce("#%03d（%02d 桌）等太久走了。" % [g.number, old_table])
+	else:
+		announce("#%03d 在门口等太久走了。" % g.number)
+
 func _tick_guest(g, dt: float) -> void:
 	match g.stage:
 		Diner.Stage.QUEUE:
@@ -231,12 +270,16 @@ func _tick_guest(g, dt: float) -> void:
 					g.table = number
 					g.path = SEATS[number][2].duplicate()
 					g.path.append(SEATS[number][0])
+					g.patience = 0.0
+					g.patience_limit = 0.0
 					g.stage = Diner.Stage.ARRIVING
 				else:
 					g.settle(PI)
 		Diner.Stage.ARRIVING:
 			if g.walk(dt):
 				g.stage = Diner.Stage.GREETING
+				g.patience = 0.0
+				g.patience_limit = stage_patience(g)
 				g.settle(SEATS[g.table][1])
 		Diner.Stage.EATING:
 			g.eating_time += dt
@@ -263,6 +306,17 @@ func _tick_guest(g, dt: float) -> void:
 			if g.walk(dt):
 				guests.erase(g)
 				g.queue_free()
+				return
+	var limit := stage_patience(g)
+	g.patience_limit = limit
+	if limit > 0.0:
+		g.patience += dt
+		if g.patience >= limit:
+			_walk_out(g)
+			return
+	else:
+		g.patience = 0.0
+	g.update_mood()
 
 func _till_rank(g) -> int:
 	var rank := 0
@@ -292,7 +346,7 @@ func out_of_business() -> bool:
 
 func _summary() -> Dictionary:
 	var crates: int = shop.crate_portions()
-	return {"day":day,"served":paid_today,"revenue":revenue_sen,"spend":spend_sen,"wallet":wallet_sen,
+	return {"day":day,"served":paid_today,"walked_out":walked_out,"revenue":revenue_sen,"spend":spend_sen,"wallet":wallet_sen,
 		"bowl":bowl_stock,"crate_portions":crates,"transit":delivery.in_transit(),"lost":shop.lost-lost_at_open,
 		"leftovers":shop.leftover_food(),"dirty":shop.table_dishes(1).size()+shop.table_dishes(2).size(),
 		"clean_plates":plate_stock,"dirty_plates":shop.dirty_plate_count()}
@@ -309,6 +363,7 @@ func start_next_day() -> void:
 	revenue_sen = 0
 	spend_sen = 0
 	paid_today = 0
+	walked_out = 0
 	lost_at_open = shop.lost
 	summary = {}
 	art.daylight.set_minutes(OPEN_MINUTE)
@@ -369,6 +424,9 @@ func take_order(g) -> String:
 	match g.stage:
 		Diner.Stage.GREETING:
 			g.stage = Diner.Stage.HEARD
+			g.patience = 0.0
+			g.patience_limit = stage_patience(g)
+			g.update_mood()
 			return "客人：「Roti kosong satu.」　按 E 抄到 %02d 桌纸单。" % g.table
 		Diner.Stage.HEARD:
 			g.stage = Diner.Stage.CARRY_NOTE
@@ -408,7 +466,10 @@ func accept_meal(table_number: int, dish: StaticBody3D) -> bool:
 		if g.table == table_number and g.stage == Diner.Stage.COOKING:
 			g.served_id = dish.get_meta("id")
 			g.eating_time = 0.0
+			g.patience = 0.0
+			g.patience_limit = 0.0
 			g.stage = Diner.Stage.EATING
+			g.update_mood()
 			dish.set_meta("eating",true)
 			refresh()
 			return true
@@ -490,7 +551,7 @@ func _guest_line(g) -> String:
 		Diner.Stage.EATING: return "%02d 桌正在用餐" % g.table
 		Diner.Stage.WALK_TO_TILL: return "%02d 桌的客人走向 BAYAR" % g.table
 		Diner.Stage.PAYMENT: return "柜台待收 RM %.2f · 到屏幕和按键一侧按 E" % (PRICE_SEN/100.0)
-		Diner.Stage.LEAVING: return "已结账 · 客人正在离店"
+		Diner.Stage.LEAVING: return "已结账 · 客人正在离店" if g.table > 0 else "客人已离开"
 	return ""
 
 func objective() -> String:
@@ -551,7 +612,7 @@ func capture() -> Dictionary:
 		crowd.append(g.capture())
 	return {"day":day,"target":target_guests,"open":open,"opened":opened_today,"spawned":spawned,
 		"ticket_no":next_ticket,"uid":next_uid,"turns":till_turns,"arrival":arrival_timer,
-		"wallet":wallet_sen,"revenue":revenue_sen,"spend":spend_sen,"paid":paid_today,"lost_at_open":lost_at_open,
+		"wallet":wallet_sen,"revenue":revenue_sen,"spend":spend_sen,"paid":paid_today,"walked_out":walked_out,"lost_at_open":lost_at_open,
 		"bowl":bowl_stock,"plates":plate_stock,"closed":closed,"bankrupt":bankrupt,"summary":summary,"guests":crowd,"delivery":delivery.capture()}
 
 func apply(state: Dictionary, animate_dt := 0.0) -> void:
@@ -568,6 +629,7 @@ func apply(state: Dictionary, animate_dt := 0.0) -> void:
 	revenue_sen = state.revenue
 	spend_sen = state.spend
 	paid_today = state.paid
+	walked_out = int(state.get("walked_out", 0))
 	lost_at_open = state.lost_at_open
 	bowl_stock = state.bowl
 	plate_stock = int(state.get("plates", PLATE_COUNT))

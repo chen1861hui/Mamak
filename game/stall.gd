@@ -1127,13 +1127,13 @@ func _show_summary() -> void:
 		return
 	if service.bankrupt:
 		summary_title.text = "经营结束"
-		summary_text.text = "没有可卖的餐点、原料和待收款，钱箱 RM %.2f 也不够再订一箱面料（RM %.2f）。\n这家店只能关门了。\n\n第 %d 天 · 服务 %d 位 · 营业额 RM %.2f · 采购 RM %.2f · 报废 %d 份" % [
-			s.wallet/100.0,Service.CRATE_PRICE_SEN/100.0,s.day,s.served,s.revenue/100.0,s.spend/100.0,s.lost]
+		summary_text.text = "没有可卖的餐点、原料和待收款，钱箱 RM %.2f 也不够再订一箱面料（RM %.2f）。\n这家店只能关门了。\n\n第 %d 天 · 服务 %d 位 · 流失 %d 位 · 营业额 RM %.2f · 采购 RM %.2f · 报废 %d 份" % [
+			s.wallet/100.0,Service.CRATE_PRICE_SEN/100.0,s.day,s.served,s.get("walked_out",0),s.revenue/100.0,s.spend/100.0,s.lost]
 		next_day.text = "放弃存档 · 重新开第一天" if not mirrored else "等待房主重新开店"
 	else:
 		summary_title.text = "第 %d 天收档" % s.day
 		var lines := PackedStringArray()
-		lines.append("服务客人 %d 位　·　营业额 RM %.2f" % [s.served,s.revenue/100.0])
+		lines.append("服务客人 %d 位　·　流失 %d 位　·　营业额 RM %.2f" % [s.served,s.get("walked_out",0),s.revenue/100.0])
 		lines.append("采购支出 RM %.2f　·　当日净额 RM %.2f" % [s.spend/100.0,(s.revenue-s.spend)/100.0])
 		lines.append("钱箱 RM %.2f" % (s.wallet/100.0))
 		lines.append("")

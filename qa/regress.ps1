@@ -8,6 +8,9 @@ param(
 	[int]$Port = 27418
 )
 $ErrorActionPreference = "Continue"
+if (-not (Test-Path $Godot) -and (Test-Path "$env:LOCALAPPDATA\Temp\mamak-godot-4.7.2\Godot_v4.7.2-stable_win64_console.exe")) {
+	$Godot = "$env:LOCALAPPDATA\Temp\mamak-godot-4.7.2\Godot_v4.7.2-stable_win64_console.exe"
+}
 # Godot prints UTF-8; read it as such so Chinese text survives into the log.
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $root = Split-Path -Parent $PSScriptRoot
@@ -45,8 +48,10 @@ $dir = Join-Path $work "limits"; New-Item -ItemType Directory -Force $dir | Out-
 Run-Case "cash / transit / bankruptcy" "business_smoke.gd" @("--limits") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
 $dir = Join-Path $work "plates"; New-Item -ItemType Directory -Force $dir | Out-Null
 Run-Case "plates & dishwashing" "business_smoke.gd" @("--plates") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
-$matrix = @("knead","one_side","await_pay","paid","transit","unloading","apron","stocked","sink_half") | ForEach-Object { @{cp=$_; crash=$false} }
-$matrix += @("knead","one_side","await_pay","paid","transit","sink_half") | ForEach-Object { @{cp=$_; crash=$true} }
+$dir = Join-Path $work "patience"; New-Item -ItemType Directory -Force $dir | Out-Null
+Run-Case "patience & walk-out" "business_smoke.gd" @("--patience") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
+$matrix = @("knead","one_side","await_pay","paid","transit","unloading","apron","stocked","sink_half","patience_low") | ForEach-Object { @{cp=$_; crash=$false} }
+$matrix += @("knead","one_side","await_pay","paid","transit","sink_half","patience_low") | ForEach-Object { @{cp=$_; crash=$true} }
 foreach ($m in $matrix) {
 	$tag = $m.cp + $(if ($m.crash) { "-kill" } else { "" })
 	$dir = Join-Path $work $tag; New-Item -ItemType Directory -Force $dir | Out-Null

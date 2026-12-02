@@ -218,7 +218,7 @@ func front_step() -> String:
 		if shop.dishwash.needs_scrub() and shop.dishwash.remaining <= 0.0:
 			await stand(SINK_STAND,shop.dishwash.aim_point())
 			await press()
-			return _do("scrub %d" % (shop.dishwash.scrubs + 1))
+			return _do("scrub %d" % shop.dishwash.scrubs)
 		if shop.dishwash.is_clean():
 			await stand(SINK_STAND,shop.dishwash.aim_point())
 			await press()
