@@ -87,7 +87,8 @@ func weather_mat(
 	macro_var := 0.14,
 	grime_str := 0.22,
 	rain_str := 0.0,
-	drip_top_y := 6.90
+	drip_top_y := 6.90,
+	albedo_strength := 1.0
 ) -> ShaderMaterial:
 	if _mat_cache.has(key):
 		return _mat_cache[key]
@@ -97,6 +98,7 @@ func weather_mat(
 	m.set_shader_parameter("normal_tex", load_tex(asset_id + "_nor_gl.jpg", PH_TEX_DIR))
 	m.set_shader_parameter("rough_tex", load_tex(asset_id + "_rough.jpg", PH_TEX_DIR))
 	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("albedo_strength", albedo_strength)
 	m.set_shader_parameter("uv_scale", uv_scale)
 	m.set_shader_parameter("normal_strength", normal_strength)
 	m.set_shader_parameter("roughness_scale", rough_scale)

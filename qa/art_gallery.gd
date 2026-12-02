@@ -95,11 +95,6 @@ func build_room():
 	box(Vector3(0,6.19,.29),Vector3(8.02,.09,4.21),solid("797e73"))
 	box(Vector3(0,4.79,-1.83),Vector3(7.95,2.79,.16),paint)
 	box(Vector3(3.94,4.8,.37),Vector3(.15,2.81,4.19),paint)
-	var probe := ReflectionProbe.new()
-	probe.size = Vector3(8.8,3.5,5.8)
-	probe.box_projection = true
-	probe.intensity = 0.62
-	place(probe,Vector3(0,1.50,0))
 	box(Vector3(-3.93,1.42,-1.98),Vector3(.16,2.85,1.03),paint)
 	canopy = place(Fixtures.awning(),Vector3(1.94,2.12,2.75))
 	fan = place(Fixtures.ceiling_fan(),Vector3(-.45,2.60,.31))
@@ -173,4 +168,7 @@ func run():
 	if canopy.fraction != 0.0 or is_zero_approx(fan.rotor.rotation.y):
 		failed = true
 		push_error("Animated fixture check failed.")
+	stage.queue_free()
+	for i in range(4):
+		await RenderingServer.frame_post_draw
 	quit(int(failed))

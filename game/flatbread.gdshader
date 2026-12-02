@@ -19,7 +19,7 @@ float noise2(vec2 p) {
 }
 
 void vertex() {
-	pastry = VERTEX.xz * 5.0;
+	pastry = VERTEX.xz * 6.7;
 	side = 1.0 - abs(NORMAL.y);
 	float a = atan(VERTEX.z, VERTEX.x);
 	VERTEX.xz *= 0.98 + 0.042*sin(3.0*a+0.4) + 0.023*cos(7.0*a) + 0.014*sin(13.0*a);
@@ -36,8 +36,8 @@ void fragment() {
 	float flakes = (1.0-smoothstep(0.07,0.34,fold))*smoothstep(0.25,0.75,broad);
 	vec3 pale = mix(vec3(0.69,0.50,0.29), vec3(0.96,0.83,0.60), 0.27+0.65*broad);
 	vec3 baked = texture(atlas,clamp(vec2(0.25)+p*0.232,vec2(0.004),vec2(0.496))).rgb;
-	vec3 toasted = mix(pale*(0.83+0.13*fine),baked,0.20+0.80*toast);
+	vec3 toasted = mix(pale*(0.83+0.13*fine),baked,0.04+0.96*toast);
 	toasted *= 1.0 - side*(0.12+0.2*blisters) - flakes*0.09;
 	ALBEDO = mix(toasted, vec3(0.12,0.075,0.047)*(0.7+medium), char_amount);
-	ROUGHNESS = 0.79;
+	ROUGHNESS = mix(0.44, 0.76, toast) + 0.07 * (medium - 0.5);
 }

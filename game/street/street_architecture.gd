@@ -43,15 +43,16 @@ func _cream_plaster_mat(m: Mats, drip_y := 7.25) -> Material:
 	return m.weather_mat(
 		"plaster_cream_w",
 		"painted_plaster_wall",
-		Color("efe2bc"),
+		Color("f4ecd2"),
 		0.32,
 		0.72,
 		0.86,
 		0.0,
-		0.11,
-		0.18,
+		0.06,
 		0.14,
-		drip_y
+		0.08,
+		drip_y,
+		0.20
 	)
 
 
@@ -59,15 +60,16 @@ func _green_plaster_mat(m: Mats, drip_y := 7.25) -> Material:
 	return m.weather_mat(
 		"plaster_green_w",
 		"painted_plaster_wall",
-		Color("366f4a"),
+		Color("236c42"),
 		0.36,
 		0.68,
 		0.82,
 		0.0,
-		0.12,
-		0.24,
-		0.12,
-		drip_y
+		0.07,
+		0.16,
+		0.07,
+		drip_y,
+		0.20
 	)
 
 
@@ -163,6 +165,20 @@ func _build_mamak_exterior(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	# Subtle corner spillover lights illuminating tables 07/08 and the corner kerb at dusk/night
 	m.add_omni(upper, Vector3(3.6, gf_h - 0.25, z1 + 1.15), Color("f8f5ec"), 1.35, 9.0, m.shop_lights, false)
 	m.add_omni(upper, Vector3(x1 + 1.25, gf_h - 0.25, z1 + 1.15), Color("ffedd0"), 1.35, 9.5, m.shop_lights, false)
+
+	# Ground-floor exterior plaster & painted green dado on the right kitchen-end wall (x = x1 + 0.125, z = -3.12..0.20)
+	# and rear service-lane wall so the Mamak's exterior reads cleanly in cream & green from every angle!
+	var plinth_mat := m.solid_mat("col_plinth", Color("1f4630"), 0.0, 0.88)
+	var rw_z0 := z0
+	var rw_z1 := 0.20
+	var rw_cz := (rw_z0 + rw_z1) * 0.5
+	var rw_len := rw_z1 - rw_z0
+	m.box(parent, Vector3(x1 + 0.135, 0.045, rw_cz), Vector3(0.035, 0.09, rw_len + 0.04), plinth_mat)
+	m.box(parent, Vector3(x1 + 0.128, 0.665, rw_cz), Vector3(0.020, 1.15, rw_len), green_ext)
+	m.box(parent, Vector3(x1 + 0.136, 1.245, rw_cz), Vector3(0.032, 0.04, rw_len + 0.02), green_dark)
+	m.box(parent, Vector3(x1 + 0.128, 2.28, rw_cz), Vector3(0.020, gf_h - 1.26, rw_len), cream_ext)
+	# Hanging perpendicular blade sign under front five-foot-way soffit for Mamak 24-hour identity!
+	_build_blade_sign(upper, Vector3(x0 + 0.42, gf_h - 0.44, z1 + 1.02), "KEDAI\nMAMAK", "24 JAM", Color("1d633b"), Color("fff5d8"), Color("ffd45a"), m, dark_metal)
 
 	# In standalone preview mode (not integrated into stall.tscn), also draw empty placeholder slab/walls/columns
 	if not integrated:
@@ -433,12 +449,21 @@ func _build_neighbour_row(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 
 		# Covered five-foot way overhang ceiling slab spanning z = z0 .. ff_front_z
 		m.box(upper, Vector3(ucx, gf_h + 0.08, (z0 + ff_front_z) * 0.5), Vector3(unit_w + 0.04, 0.20, ff_front_z - z0), concrete_trim)
-		# Party piers along z = z1 separating neighbour units
-		m.box(row, Vector3(ux0, gf_h * 0.5, z1 - 0.10), Vector3(0.36, gf_h, 0.36), concrete_aged)
-		# Five-foot-way overhead fluorescent light under overhang
+		# Party piers along z = z1 separating neighbour units (with plinth base, painted dado & capital!)
+		var pier_plinth := m.solid_mat("nb_pier_plinth", Color("3a3e40"), 0.0, 0.88)
+		var pier_dado := m.solid_mat("nb_pier_dado", Color("7a807e"), 0.0, 0.84)
+		m.box(row, Vector3(ux0, 0.06, z1 - 0.10), Vector3(0.42, 0.12, 0.42), pier_plinth)
+		m.box(row, Vector3(ux0, 0.64, z1 - 0.10), Vector3(0.38, 1.04, 0.38), pier_dado)
+		m.box(row, Vector3(ux0, 2.23, z1 - 0.10), Vector3(0.36, gf_h - 1.16, 0.36), concrete_aged)
+		m.box(row, Vector3(ux0, gf_h - 0.06, z1 - 0.10), Vector3(0.42, 0.10, 0.42), concrete_trim)
+		# Five-foot-way overhead fluorescent light under overhang + hanging perpendicular blade signs
 		if spec.kind != "closed":
 			m.box(upper, Vector3(ucx, gf_h - 0.04, z1 + 1.0), Vector3(1.1, 0.04, 0.10), steel_mat, false)
 			m.box(upper, Vector3(ucx, gf_h - 0.07, z1 + 1.0), Vector3(1.04, 0.025, 0.03), tube_mat, false)
+			if spec.kind == "pharmacy":
+				_build_blade_sign(upper, Vector3(ucx, gf_h - 0.44, z1 + 1.02), "+ FARMASI", "UBAT & KESIHATAN", Color("18548c"), Color("ffffff"), Color("b8e6ff"), m, dark_metal)
+			elif spec.kind == "grocery":
+				_build_blade_sign(upper, Vector3(ucx, gf_h - 0.44, z1 + 1.02), "KEDAI\nRUNCIT", "BARANGAN HARIAN", Color("9c2b24"), Color("fff6e0"), Color("ffd46b"), m, dark_metal)
 
 		# Ground-floor 3D recessed shop interior (z = 1.6 .. shopfront_z)!
 		var back_z := 1.4
@@ -474,8 +499,10 @@ func _build_neighbour_row(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 				# Left & right wall 3D stocked shelf racks
 				_place_3d_shelf_rack(row, Vector3(ux0 + 0.44, 0.0, shop_cz + 0.25), PI * 0.5, 3.2, 2.25, 0.40, spec.kind, m)
 				_place_3d_shelf_rack(row, Vector3(ux1 - 0.44, 0.0, shop_cz + 0.25), -PI * 0.5, 3.2, 2.25, 0.40, spec.kind, m)
-				# Center double-sided 3D gondola aisle rack
-				_place_3d_shelf_rack(row, Vector3(ucx, 0.0, shop_cz + 0.55), 0.0, 2.0, 1.38, 0.46, spec.kind, m)
+				# Center double-sided 3D gondola aisle rack (shifted slightly left to leave room for checkout counter)
+				_place_3d_shelf_rack(row, Vector3(ucx - 0.95, 0.0, shop_cz + 0.35), 0.0, 1.75, 1.38, 0.46, spec.kind, m)
+				# Lit 3D checkout counter + POS register & counter display near front-right of shop!
+				_build_3d_shop_counter(row, Vector3(ux1 - 1.55, 0.0, shopfront_z - 1.25), spec.kind, m, steel_mat, dark_metal)
 
 			# Shopfront glass aluminum framing OR partially rolled corrugated shutter
 			if spec.kind == "grocery":
@@ -621,6 +648,101 @@ func _st_box(st: SurfaceTool, center: Vector3, size: Vector3, col: Color) -> voi
 		st.set_color(Color(col.r * shade, col.g * shade, col.b * shade, 1.0))
 		st.add_vertex(f[0]); st.add_vertex(f[1]); st.add_vertex(f[2])
 		st.add_vertex(f[0]); st.add_vertex(f[2]); st.add_vertex(f[3])
+
+
+func _build_3d_shop_counter(
+	parent: Node3D,
+	pos: Vector3,
+	kind: String,
+	m: Mats,
+	steel_mat: Material,
+	dark_metal: Material
+) -> void:
+	var ctr := Node3D.new()
+	ctr.position = pos
+	parent.add_child(ctr)
+
+	var body_col := Color("d6e8f2") if kind == "pharmacy" else Color("c8985c")
+	var accent_col := Color("1c5e96") if kind == "pharmacy" else Color("983026")
+	var top_col := Color("f4f6f8") if kind == "pharmacy" else Color("e8e2d4")
+	var body_mat := m.solid_mat("shop_ctr_body_" + kind, body_col, 0.05, 0.58)
+	var accent_mat := m.solid_mat("shop_ctr_acc_" + kind, accent_col, 0.05, 0.48)
+	var top_mat := m.solid_mat("shop_ctr_top_" + kind, top_col, 0.08, 0.34)
+	var screen_mat := m.emissive_mat("pos_screen_" + kind, Color("a6e8ff"), Color("7cd4ff"), 1.35, m.window_glow_materials)
+
+	# Main 3D checkout counter cabinet + dark kickplate + front accent stripe + overhang top
+	m.box(ctr, Vector3(0.0, 0.05, 0.0), Vector3(1.66, 0.10, 0.66), dark_metal, false)
+	m.box(ctr, Vector3(0.0, 0.50, 0.0), Vector3(1.70, 0.80, 0.70), body_mat)
+	m.box(ctr, Vector3(0.0, 0.74, 0.355), Vector3(1.70, 0.16, 0.02), accent_mat, false)
+	m.box(ctr, Vector3(0.0, 0.92, 0.02), Vector3(1.76, 0.05, 0.78), top_mat)
+
+	# 3D POS cash register + angled monitor screen + receipt printer + card reader
+	m.box(ctr, Vector3(0.32, 0.99, -0.04), Vector3(0.42, 0.10, 0.38), dark_metal, false)
+	m.box(ctr, Vector3(0.32, 1.14, -0.10), Vector3(0.06, 0.22, 0.06), steel_mat, false)
+	var mon := m.box(ctr, Vector3(0.32, 1.24, -0.06), Vector3(0.36, 0.24, 0.04), dark_metal, false)
+	mon.rotation.x = -0.18
+	var scr := m.box(ctr, Vector3(0.32, 1.24, -0.085), Vector3(0.31, 0.19, 0.01), screen_mat, false)
+	scr.rotation.x = -0.18
+	# Countertop display stand & small stacked items
+	m.box(ctr, Vector3(-0.46, 1.04, 0.08), Vector3(0.44, 0.18, 0.24), accent_mat, false)
+	m.box(ctr, Vector3(-0.56, 1.19, 0.08), Vector3(0.14, 0.14, 0.14), top_mat, false)
+	m.box(ctr, Vector3(-0.36, 1.17, 0.08), Vector3(0.16, 0.10, 0.14), body_mat, false)
+	# Subtle warm/cool task lamp glow over the checkout counter
+	m.add_omni(ctr, Vector3(0.0, 2.05, 0.10), Color("eef7ff") if kind == "pharmacy" else Color("ffebc2"), 0.85, 4.5, m.shop_lights, false)
+
+
+func _build_blade_sign(
+	parent: Node3D,
+	pos: Vector3,
+	title: String,
+	subtitle: String,
+	bg_col: Color,
+	title_col: Color,
+	sub_col: Color,
+	m: Mats,
+	dark_metal: Material
+) -> void:
+	# Perpendicular double-sided hanging five-foot-way blade sign (faces along +X / -X down the walkway!)
+	var sign_node := Node3D.new()
+	sign_node.position = pos
+	parent.add_child(sign_node)
+
+	var frame_d := 0.88 # projects along Z across the five-foot way
+	var frame_h := 0.44
+	var frame_t := 0.08
+	# Twin ceiling hanger rods
+	for rz in [-0.28, 0.28]:
+		m.cyl(sign_node, Vector3(0.0, frame_h * 0.5 + 0.18, rz), 0.014, 0.38, dark_metal, -1.0, 8, false)
+	# Outer metal casing
+	m.box(sign_node, Vector3.ZERO, Vector3(frame_t, frame_h, frame_d), dark_metal, false)
+	# Glowing backlit acrylic face panel on both +X and -X sides
+	var panel_key := "blade_panel_" + bg_col.to_html(false)
+	var panel_mat := m.emissive_mat(panel_key, bg_col, bg_col.lightened(0.18), 0.72, m.sign_materials)
+	m.box(sign_node, Vector3.ZERO, Vector3(frame_t + 0.012, frame_h - 0.04, frame_d - 0.05), panel_mat, false)
+
+	for side in [-1.0, 1.0]:
+		var lbl := Label3D.new()
+		lbl.text = title
+		lbl.font_size = 54
+		lbl.pixel_size = 0.0020
+		lbl.outline_size = 4
+		lbl.outline_modulate = bg_col.darkened(0.55)
+		lbl.modulate = title_col
+		lbl.shaded = false
+		lbl.position = Vector3(side * (frame_t * 0.5 + 0.010), 0.045, 0.0)
+		lbl.rotation.y = PI * 0.5 if side > 0.0 else -PI * 0.5
+		sign_node.add_child(lbl)
+
+		var sub := Label3D.new()
+		sub.text = subtitle
+		sub.font_size = 28
+		sub.pixel_size = 0.0017
+		sub.outline_size = 0
+		sub.modulate = sub_col
+		sub.shaded = false
+		sub.position = Vector3(side * (frame_t * 0.5 + 0.010), -0.145, 0.0)
+		sub.rotation.y = PI * 0.5 if side > 0.0 else -PI * 0.5
+		sign_node.add_child(sub)
 
 
 func _build_3d_laundromat(row: Node3D, ucx: float, ux0: float, back_z: float, m: Mats, steel_mat: Material) -> void:
@@ -797,20 +919,24 @@ func _build_distant_apartments(parent: Node3D, m: Mats, _cfg: Dictionary) -> voi
 	var win_lit := m.emissive_mat("distant_win_lit", Color("ffe8b8"), Color("ffca78"), 0.55, m.window_glow_materials)
 
 	var blocks := [
-		{"pos": Vector3(17.5, 10.5, -94.0), "size": Vector3(13.5, 21.0, 10.0)},
-		{"pos": Vector3(33.0, 8.5, -86.0), "size": Vector3(11.5, 17.0, 10.0)},
-		{"pos": Vector3(-1.5, 9.0, -102.0), "size": Vector3(14.0, 18.0, 11.0)},
+		{"pos": Vector3(17.5, 10.5, -94.0), "size": Vector3(13.5, 21.0, 10.0), "yaw": 0.0},
+		{"pos": Vector3(33.0, 8.5, -86.0), "size": Vector3(11.5, 17.0, 10.0), "yaw": 0.0},
+		{"pos": Vector3(-1.5, 9.0, -102.0), "size": Vector3(14.0, 18.0, 11.0), "yaw": 0.0},
+		{"pos": Vector3(68.0, 9.5, 13.5), "size": Vector3(14.5, 19.0, 10.0), "yaw": -PI * 0.5},
 	]
 	for b in blocks:
-		var p: Vector3 = b.pos
+		var blk := Node3D.new()
+		blk.position = b.pos
+		blk.rotation.y = b.yaw
+		bg.add_child(blk)
 		var s: Vector3 = b.size
-		m.box(bg, p, s, block_mat, false)
-		m.box(bg, p + Vector3(0, s.y * 0.5 + 0.45, 0), Vector3(s.x + 0.3, 0.9, s.z + 0.3), block_trim, false)
-		m.box(bg, p + Vector3(-s.x * 0.18, s.y * 0.5 + 1.6, 0), Vector3(3.4, 2.1, 3.2), block_trim, false)
+		m.box(blk, Vector3.ZERO, s, block_mat, false)
+		m.box(blk, Vector3(0, s.y * 0.5 + 0.45, 0), Vector3(s.x + 0.3, 0.9, s.z + 0.3), block_trim, false)
+		m.box(blk, Vector3(-s.x * 0.18, s.y * 0.5 + 1.6, 0), Vector3(3.4, 2.1, 3.2), block_trim, false)
 		var floors := int(s.y / 2.8)
 		for fl in range(2, floors):
-			var fy := p.y - s.y * 0.5 + fl * 2.8
-			m.box(bg, Vector3(p.x, fy - 0.55, p.z + s.z * 0.5 + 0.18), Vector3(s.x + 0.2, 0.16, 0.36), block_trim, false)
+			var fy := -s.y * 0.5 + fl * 2.8
+			m.box(blk, Vector3(0.0, fy - 0.55, s.z * 0.5 + 0.18), Vector3(s.x + 0.2, 0.16, 0.36), block_trim, false)
 			for col in range(-2, 3):
-				var is_lit := ((fl * 7 + col * 5 + int(p.x)) % 7 == 0)
-				m.box(bg, Vector3(p.x + col * 2.25, fy + 0.05, p.z + s.z * 0.5 + 0.05), Vector3(1.15, 0.85, 0.06), win_lit if is_lit else win_dark, false)
+				var is_lit := ((fl * 7 + col * 5 + int(b.pos.x)) % 7 == 0)
+				m.box(blk, Vector3(col * 2.25, fy + 0.05, s.z * 0.5 + 0.05), Vector3(1.15, 0.85, 0.06), win_lit if is_lit else win_dark, false)
