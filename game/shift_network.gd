@@ -3,7 +3,8 @@ extends Node
 # Host-authoritative co-op for one host and up to three friends over ENet.
 # Friends send what they aimed at; the host re-casts the ray from their pose,
 # runs the action as that station, and streams the shop back to everyone.
-const PORT := 27418
+const DEFAULT_PORT := 27418
+var PORT := DEFAULT_PORT
 const SNAP_INTERVAL := 0.075
 const MAX_FRIENDS := 3
 const TOKEN_FILE := "user://player.cfg"
@@ -28,6 +29,11 @@ var address := LineEdit.new()
 var network_status := Label.new()
 var connection_wait := 0.0
 var host_button := Button.new()
+
+func _init() -> void:
+	var env_port := OS.get_environment("MAMAK_PORT")
+	if env_port.is_valid_int() and int(env_port) > 0:
+		PORT = int(env_port)
 
 func setup(scene) -> void:
 	shop = scene
@@ -311,7 +317,7 @@ func interact(action: String,view: Transform3D,tag: String,dish_id: int,hand: St
 	if not multiplayer.is_server() or not active:
 		return
 	var w = station_of_peer(multiplayer.get_remote_sender_id())
-	if w == null or action not in ["use","knead","flip","stretch","lift_dough"] or not _valid_pose(view) or not is_finite(yaw):
+	if w == null or action not in ["use","knead","flip","stretch","lift_dough","wash","wash_all"] or not _valid_pose(view) or not is_finite(yaw):
 		return
 	if queued_actions.filter(func(r): return r.station == w.station).size() >= 8:
 		return

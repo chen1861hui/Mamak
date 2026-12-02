@@ -9,6 +9,7 @@ const PASS_SPOTS := [Vector3(-1.72,1.0,-0.13), Vector3(-1.30,1.0,0.22), Vector3(
 const PREP_SPOTS := [Vector3(2.1,1.0,-0.13), Vector3(1.55,1.0,-0.13), Vector3(1.55,1.0,0.30)]
 const BOWL := Vector3(2.65,1.12,0.26)
 const STACK := Vector3(-2.55,1.08,0.24)
+const SINK_STAND := Vector3(3.9,0.87,-1.75)
 const TABLE_X := {1:-2.15, 2:2.15}
 # The cashier's corner: clear of the till queue, in reach of the door sign.
 const SIGN_STAND := Vector3(-4.72,0.87,4.6)
@@ -42,6 +43,20 @@ func press(code := KEY_E) -> void:
 	shop._input(event)
 	actions += 1
 	# A guest's action makes a round trip through the host before it shows up.
+	await frames(14 if networked else 2)
+
+func swipe(points: Array) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	shop._input(click)
+	for point in points:
+		var motion := InputEventMouseMotion.new()
+		motion.relative = point
+		shop._input(motion)
+	click.pressed = false
+	shop._input(click)
+	actions += 1
 	await frames(14 if networked else 2)
 
 func _do(label: String) -> String:
@@ -140,13 +155,24 @@ func step() -> String:
 				await press()
 				return _do("plate roti at griddle")
 			var loose := pass_roti()
-			if front() and loose:
+			if front() and loose and loose.get_meta("item")=="cooked":
 				await stand(Vector3(loose.global_position.x,0.87,1.2),loose.global_position)
 				await press()
 				return _do("plate roti on the pass")
 			await stand(Vector3(-1.5,0.87,-1.55),STACK)
 			await press()
 			return _do("plate back on stack")
+		"dirty":
+			if not shop.dishwash.has_plate:
+				await stand(SINK_STAND,shop.dishwash.aim_point())
+				await press()
+				return _do("dirty plate into sink")
+			var rest := free_spot(PREP_SPOTS + PASS_SPOTS)
+			if rest != Vector3.INF:
+				await stand(Vector3(rest.x,0.87,-1.55),rest)
+				await press()
+				return _do("dirty plate on worktop")
+			return ""
 	if front():
 		var done := await front_step()
 		if done != "":
@@ -175,14 +201,28 @@ func front_step() -> String:
 	var waiting := guests_in([Stage.COOKING])
 	if not waiting.is_empty():
 		var loose := pass_roti()
-		if loose and loose.get_meta("item")=="cooked":
+		if loose and loose.get_meta("item")=="cooked" and s.plate_stock > 0:
 			await stand(Vector3(-2.55,0.87,1.25),STACK)
 			await press()
 			return _do("plate from stack for the pass")
-		if loose:
+		if loose and loose.get_meta("item")=="meal":
 			await stand(Vector3(loose.global_position.x,0.87,1.2),loose.global_position)
 			await press()
 			return _do("pick meal from pass")
+		if loose and loose.get_meta("item")=="cooked" and s.plate_stock == 0 and dishes("dirty").is_empty() and not shop.dishwash.has_plate:
+			await stand(Vector3(loose.global_position.x,0.87,1.2),loose.global_position)
+			await press()
+			return _do("pick bare cooked roti from pass")
+	# Wash any plate already in the sink.
+	if shop.dishwash.has_plate:
+		if shop.dishwash.needs_scrub() and shop.dishwash.remaining <= 0.0:
+			await stand(SINK_STAND,shop.dishwash.aim_point())
+			await press()
+			return _do("scrub %d" % (shop.dishwash.scrubs + 1))
+		if shop.dishwash.is_clean():
+			await stand(SINK_STAND,shop.dishwash.aim_point())
+			await press()
+			return _do("take clean plate")
 	# A guest waits at the door while every table still has dirty plates.
 	if not guests_in([Stage.QUEUE]).is_empty() and s.free_table()==0:
 		for number in [1,2]:
@@ -191,6 +231,13 @@ func front_step() -> String:
 				await stand(Vector3(plate.global_position.x,0.87,1.15),plate.global_position)
 				await press()
 				return _do("clear table %d" % number)
+	# Stack ran out: fetch a dirty plate so it can be washed.
+	if s.plate_stock == 0 and not shop.dishwash.has_plate:
+		for d in dishes("dirty"):
+			var from := Vector3(d.global_position.x,0.87,1.15 if d.global_position.z > 1.2 else -1.55)
+			await stand(from,d.global_position)
+			await press()
+			return _do("fetch dirty plate for sink")
 	var crates := dishes("crate")
 	if s.bowl_stock <= 1 and not crates.is_empty():
 		var crate: Node3D = crates[0]
@@ -220,7 +267,7 @@ func kitchen_step() -> String:
 			await press()
 			return _do("scrape burnt roti")
 		if minf(shop.heat[0],shop.heat[1]) >= shop.READY:
-			if role == "all":
+			if role == "all" and s.plate_stock > 0:
 				await stand(Vector3(-1.5,0.87,-1.55),STACK)
 				await press()
 				return _do("plate from stack")

@@ -10,6 +10,7 @@ const CRATE_PRICE_SEN := 480
 const CRATE_PORTIONS := 6
 const START_WALLET_SEN := 1000
 const MAX_IN_TRANSIT := 4
+const PLATE_COUNT := 6
 const TUTORIAL_GUESTS := 3
 const EAT_TIME := 6.0
 const TUTORIAL_GAP := 5.0
@@ -47,6 +48,7 @@ var spend_sen := 0
 var paid_today := 0
 var lost_at_open := 0
 var bowl_stock := 0
+var plate_stock := PLATE_COUNT
 var closed := false
 var bankrupt := false
 var summary := {}
@@ -292,7 +294,8 @@ func _summary() -> Dictionary:
 	var crates: int = shop.crate_portions()
 	return {"day":day,"served":paid_today,"revenue":revenue_sen,"spend":spend_sen,"wallet":wallet_sen,
 		"bowl":bowl_stock,"crate_portions":crates,"transit":delivery.in_transit(),"lost":shop.lost-lost_at_open,
-		"leftovers":shop.leftover_food(),"dirty":shop.table_dishes(1).size()+shop.table_dishes(2).size()}
+		"leftovers":shop.leftover_food(),"dirty":shop.table_dishes(1).size()+shop.table_dishes(2).size(),
+		"clean_plates":plate_stock,"dirty_plates":shop.dirty_plate_count()}
 
 func start_next_day() -> void:
 	if not closed or bankrupt:
@@ -463,6 +466,17 @@ func take_portion() -> bool:
 	refresh()
 	return true
 
+func take_plate() -> bool:
+	if plate_stock <= 0:
+		return false
+	plate_stock -= 1
+	refresh()
+	return true
+
+func return_plate() -> void:
+	plate_stock = mini(plate_stock + 1, PLATE_COUNT)
+	refresh()
+
 # ---- text for HUD and in-world screens ----
 
 func _guest_line(g) -> String:
@@ -491,7 +505,7 @@ func objective() -> String:
 			urgent = g
 	if urgent:
 		if urgent.stage == Diner.Stage.QUEUE and free_table() == 0:
-			return "#%03d 在门口等位 · 把桌上的空盘收回盘叠" % urgent.number
+			return "#%03d 在门口等位 · 把桌上的脏盘子收去水槽" % urgent.number
 		return _guest_line(urgent)
 	var crates: int = shop.crate_portions()
 	if bowl_stock <= 0 and crates <= 0:
@@ -527,6 +541,7 @@ func refresh() -> void:
 	receipt.text = "RESIT  %03d\nRM %.2f" % [paying.number,PRICE_SEN/100.0] if paying else "RESIT"
 	screen_text.text = "BEKALAN  ·  LORI ABANG\nTepung roti  %d bola\nRM %.2f / kotak\n\nBaki      RM %.2f\nDalam jalan   %d kotak" % [CRATE_PORTIONS,CRATE_PRICE_SEN/100.0,wallet_sen/100.0,delivery.in_transit()]
 	shop.show_bowl(bowl_stock)
+	shop.show_stack(plate_stock)
 
 # ---- persistence and replication ----
 
@@ -537,7 +552,7 @@ func capture() -> Dictionary:
 	return {"day":day,"target":target_guests,"open":open,"opened":opened_today,"spawned":spawned,
 		"ticket_no":next_ticket,"uid":next_uid,"turns":till_turns,"arrival":arrival_timer,
 		"wallet":wallet_sen,"revenue":revenue_sen,"spend":spend_sen,"paid":paid_today,"lost_at_open":lost_at_open,
-		"bowl":bowl_stock,"closed":closed,"bankrupt":bankrupt,"summary":summary,"guests":crowd,"delivery":delivery.capture()}
+		"bowl":bowl_stock,"plates":plate_stock,"closed":closed,"bankrupt":bankrupt,"summary":summary,"guests":crowd,"delivery":delivery.capture()}
 
 func apply(state: Dictionary, animate_dt := 0.0) -> void:
 	day = state.day
@@ -555,6 +570,7 @@ func apply(state: Dictionary, animate_dt := 0.0) -> void:
 	paid_today = state.paid
 	lost_at_open = state.lost_at_open
 	bowl_stock = state.bowl
+	plate_stock = int(state.get("plates", PLATE_COUNT))
 	closed = state.closed
 	bankrupt = state.bankrupt
 	summary = state.summary

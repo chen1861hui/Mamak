@@ -4,7 +4,8 @@
 param(
 	[string]$Godot = "$env:TEMP\mamak-godot-4.7.2\Godot_v4.7.2-stable_win64_console.exe",
 	[string]$Pack = "",
-	[string]$Log = ""
+	[string]$Log = "",
+	[int]$Port = 27418
 )
 $ErrorActionPreference = "Continue"
 # Godot prints UTF-8; read it as such so Chinese text survives into the log.
@@ -18,6 +19,7 @@ $summary = New-Object System.Collections.Generic.List[string]
 $bad = 0
 
 function Run-Case([string]$name, [string]$script, [string[]]$extra, [hashtable]$envs, [switch]$expectExit) {
+	$envs["MAMAK_PORT"] = "$Port"
 	foreach ($k in $envs.Keys) { Set-Item "env:$k" $envs[$k] }
 	$out = & $Godot --headless @source --fixed-fps 60 --script "$root\qa\$script" -- @extra 2>&1 | ForEach-Object { "$_" }
 	$code = $LASTEXITCODE
@@ -41,8 +43,10 @@ $dir = Join-Path $work "day"; New-Item -ItemType Directory -Force $dir | Out-Nul
 Run-Case "business day 1 + day 2" "business_smoke.gd" @("--day") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
 $dir = Join-Path $work "limits"; New-Item -ItemType Directory -Force $dir | Out-Null
 Run-Case "cash / transit / bankruptcy" "business_smoke.gd" @("--limits") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
-$matrix = @("knead","one_side","await_pay","paid","transit","unloading","apron","stocked") | ForEach-Object { @{cp=$_; crash=$false} }
-$matrix += @("knead","one_side","await_pay","paid","transit") | ForEach-Object { @{cp=$_; crash=$true} }
+$dir = Join-Path $work "plates"; New-Item -ItemType Directory -Force $dir | Out-Null
+Run-Case "plates & dishwashing" "business_smoke.gd" @("--plates") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
+$matrix = @("knead","one_side","await_pay","paid","transit","unloading","apron","stocked","sink_half") | ForEach-Object { @{cp=$_; crash=$false} }
+$matrix += @("knead","one_side","await_pay","paid","transit","sink_half") | ForEach-Object { @{cp=$_; crash=$true} }
 foreach ($m in $matrix) {
 	$tag = $m.cp + $(if ($m.crash) { "-kill" } else { "" })
 	$dir = Join-Path $work $tag; New-Item -ItemType Directory -Force $dir | Out-Null
@@ -57,6 +61,7 @@ foreach ($m in $matrix) {
 $coop = Join-Path $work "coop"; New-Item -ItemType Directory -Force $coop | Out-Null
 $env:MAMAK_COOP_QA = $coop
 $env:MAMAK_SAVE = "$coop\host-save.txt"
+$env:MAMAK_PORT = "$Port"
 # Start-Process joins arguments verbatim, so paths with spaces need quotes.
 function Quote([string[]]$list) { $list | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } } }
 function Launch([string]$name, [string[]]$extra) {
@@ -69,7 +74,7 @@ $h1.WaitForExit()
 $h2 = Launch "host2" @("--host","--phase=2")
 $h2.WaitForExit()
 $friends | ForEach-Object { $_.WaitForExit() }
-Remove-Item env:MAMAK_COOP_QA, env:MAMAK_SAVE -ErrorAction SilentlyContinue
+Remove-Item env:MAMAK_COOP_QA, env:MAMAK_SAVE, env:MAMAK_PORT -ErrorAction SilentlyContinue
 foreach ($part in @("host1","friend1","friend2","friend3","friend4","host2")) {
 	$text = @(Get-Content -Encoding UTF8 "$coop\$part.log") + @(Get-Content -Encoding UTF8 "$coop\$part.err")
 	$pass = ($text | Where-Object { $_ -like "PASS:*" }).Count
