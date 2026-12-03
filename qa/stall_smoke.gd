@@ -319,8 +319,9 @@ func exercise():
 	await physics_frame
 	await physics_frame
 	check(centre.ruined and not other.ruined,"overcooking burns only one roti")
+	scene._set_hand("plate")
 	await use_key(KEY_E)
-	check(scene.lost==1 and centre.bread==null and other.bread!=null and scene.portions==2,"burned portion discarded while the other keeps cooking")
+	check(scene.lost==1 and centre.bread==null and other.bread!=null and scene.portions==2 and scene.hand=="plate","burned portion discarded without losing the held plate or touching the other roti")
 	await movement_checks()
 	quit(int(failed))
 

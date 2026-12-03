@@ -973,7 +973,7 @@ func _use() -> void:
 			if not slot.bread and hand=="raw":
 				slot.put(art.roti(stations.grill))
 				_set_hand("")
-			elif slot.ruined and hand=="":
+			elif slot.ruined:
 				lost += 1
 				slot.clear()
 				_tell("焦饼已丢弃。铁板可以继续使用。")
@@ -1167,7 +1167,7 @@ func _grill_prompt(slot: GrillSlot) -> String:
 	if slot.flipping:
 		return "翻面中…"
 	if slot.ruined:
-		return "E 清除焦饼" if hand=="" else "空手按 E 清除焦饼"
+		return "E 清除焦饼"
 	match hand:
 		"":
 			if slot.cooked(READY):
