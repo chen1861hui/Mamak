@@ -20,13 +20,15 @@ void fragment() {
 	vec3 wear = texture(grain,projected * vec2(1.8,2.0)).rgb;
 	float roughness = surface_roughness + 0.17 * (wear.b - 0.5);
 	if (quadrant.x > 0.25 && quadrant.y < 0.25) {
-		// The central cooking patch retains oil; the outer lip is drier.
-		float rim = smoothstep(0.35, 0.46, length(local_pos.xz));
-		float film = (1.0-rim) * (0.52+0.38*wear.r);
-		sample_color *= mix(vec3(0.85,0.85,0.84),vec3(1.28,1.06,0.85),rim);
-		roughness += 0.13*rim - 0.13*film;
-		float patina = dot(sample_color,vec3(0.30,0.59,0.11));
-		NORMAL = height_normal(NORMAL,VERTEX,patina*0.0009 + wear.g*0.00014);
+		// The central cooking patch retains hot oil sheen; the outer seasoned lip stays drier.
+		float r = length(local_pos.xz);
+		float rim = smoothstep(0.33, 0.46, r);
+		float oil_pool = (1.0 - smoothstep(0.08, 0.34, r)) * (0.45 + 0.55 * wear.r);
+		float film = (1.0 - rim) * (0.52 + 0.38 * wear.r);
+		sample_color *= mix(vec3(0.84, 0.84, 0.82), vec3(1.26, 1.05, 0.84), rim);
+		roughness += 0.16 * rim - 0.15 * film - 0.06 * oil_pool;
+		float patina = dot(sample_color, vec3(0.30, 0.59, 0.11));
+		NORMAL = height_normal(NORMAL, VERTEX, patina * 0.00105 + wear.g * 0.00018);
 	}
 	ALBEDO = sample_color;
 	METALLIC = metallicity;

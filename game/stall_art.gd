@@ -130,10 +130,7 @@ func build(stall: Node3D) -> Dictionary:
 			box(body,Vector3(0,-0.028,0),Vector3(1.91,0.856,1.01),steel)
 			box(body,Vector3(0,-0.42,0),Vector3(1.79,0.151,0.92),dark)
 			box(body,Vector3(0,0.306,0.508),Vector3(1.87,0.186,0.012),tube)
-			Interior.mount(body, Interior.PANELS.instantiate(), Vector3(0,-0.025,-0.511), PI)
-		else:
-			Interior.mount(body, Interior.BENCH.instantiate(), Vector3(0,-0.5,0))
-			Interior.mount(body, Interior.CRATE.instantiate(), Vector3(-0.22,-0.49,0.16))
+		Interior.bench_dressing(self, body, spec[0])
 		for side in [-1,1]:
 			var rim := disc(body,Vector3(0,work_y+0.006,side*.558),0.012,2.012,tube)
 			rim.rotation.z = PI/2
@@ -258,6 +255,7 @@ func _build_left_counters(stall: Node3D) -> void:
 	var curry := surface(stall, Layout.CURRY_DISPLAY_POS, Layout.CURRY_DISPLAY_SIZE, "fixture")
 	var cabinet := Interior.mount(curry,Interior.CURRY.instantiate(),Vector3(0,-Layout.CURRY_DISPLAY_POS.y,0),PI/2)
 	cabinet.scale = Vector3(1.26,0.98/0.88,1.0)
+	Interior.curry_warmer(self, cabinet)
 	var menu := Interior.mount(stall,Interior.Fixtures.menu_board(),Vector3(-5.73,1.90,4.45),PI/2)
 	menu.scale = Vector3.ONE*1.33
 	var tv := Interior.mount(stall,Interior.Fixtures.wall_tv(),Vector3(-5.69,1.97,2.25),PI/2)

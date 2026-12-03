@@ -271,6 +271,146 @@ def folded_towel():
     p.finish("checked_towel")
 
 
+def ghee_mug():
+    # Lidded stainless steel oil/ghee mug with side D-handle and short ladle for the griddle bench.
+    p.lathe(0,0,[(0,.043),(.006,.048),(.098,.049),(.104,.052),(.106,.047),(.096,.044)],p.edge,32)
+    # Flanged lid and turned finial knob.
+    p.lathe(0,0,[(.102,.050),(.108,.050),(.112,.042),(.115,.018),(.117,.007),(.124,.013),(.127,.006)],p.steel,32)
+    # Side D-handle.
+    path([(.047,0,.088),(.074,0,.086),(.082,0,.066),(.076,0,.032),(.047,0,.025)],.0055,p.edge)
+    # Short ghee spoon handle peeking out of the lid notch.
+    p.rod((-.018,.012,.108),(-.044,.026,.156),.0042,p.edge)
+    p.box((-.047,.028,.160),(.014,.005,.018),p.edge,.002)
+    p.finish("ghee_mug")
+
+
+def napkin_holder():
+    # Standalone pressed-steel napkin rack with folded paper fan for dining tables.
+    p.box((0,0,.005),(.118,.061,.010),p.edge)
+    for i in range(6):
+        y=-.012+i*.004
+        page=[(-.047,y,.023),(.047,y,.023),(.043,y+.002,.11+i*.0018),(-.035,y+.002,.095+i*.002)]
+        p.poly(page+[(x,py+.001,z) for x,py,z in page],
+               [(0,1,2,3),(4,7,6,5),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)],ivory)
+    for y in (-.025,.025):
+        path([(-.05,y,.008),(-.049,y,.061),(-.036,y,.075),(.036,y,.075),
+              (.049,y,.061),(.05,y,.008)],.0036,p.edge)
+    p.finish("napkin_holder")
+
+
+def prep_storage():
+    # Red slatted plastic kitchen basket with folded cloths for the bench under-shelf.
+    basket_red = p.mat("Basket red", "b23c34", 0, .44)
+    p.box((0,0,.008),(.26,.34,.016),basket_red,.004)
+    for s in (-1,1):
+        for z,h in [(.024,.016),(.068,.010),(.112,.018)]:
+            p.box((s*.124,0,z),(.014,.34,h),basket_red,.003)
+            p.box((0,s*.164,z),(.25,.014,h),basket_red,.003)
+        for i in range(6):
+            p.box((s*.124,-.135+i*.054,.068),(.012,.010,.095),basket_red,.002)
+        for i in range(5):
+            p.box((-.10+i*.05,s*.164,.068),(.010,.012,.095),basket_red,.002)
+    # Neatly folded spare cloths nestled inside the basket.
+    for k,(z,ang) in enumerate([(.028,.04),(.052,-.05),(.076,.02)]):
+        p.box((0,0,z),(.21,.27,.022),cloth if k!=1 else ivory,.005,ang)
+    p.finish("prep_basket")
+
+    # Stack of three beveled stainless prep trays + flour scoop for opposite end of under-shelf.
+    for k,ang in enumerate((.0, .035, -.025)):
+        z = .008 + k * .022
+        p.box((0,0,z),(.21,.31,.010),p.steel,.003,ang)
+        for sx in (-1,1):
+            p.box((sx*.101,0,z+.010),(.010,.31,.020),p.edge,.003,ang)
+        for sy in (-1,1):
+            p.box((0,sy*.150,z+.010),(.21,.010,.020),p.edge,.003,ang)
+    # Small stainless scoop resting inside top tray.
+    p.lathe(.01,-.03,[(.070,.026),(.076,.032),(.118,.034),(.122,.030)],p.edge,20)
+    p.rod((.01,-.03,.098),(.01,.075,.118),.008,p.edge)
+    p.finish("prep_trays")
+
+
+def syrup_shelf():
+    # Narrow stainless wall shelf above the curry case holding colourful cordial and sauce bottles.
+    p.box((0,0,.012),(1.16,.15,.024),p.steel,.005)
+    p.box((0,.068,.036),(1.16,.014,.068),p.edge,.003)
+    # Thin front retaining guard rail so bottles cannot slide off.
+    p.rod((-.56,-.065,.058),(.56,-.065,.058),.0045,p.edge)
+    for x in (-.55,0,.55):
+        p.rod((x,-.065,.024),(x,-.065,.058),.0045,p.edge)
+    for x in (-.44,.44):
+        path([(x,.066,-.092),(x,.068,.004),(x,-.055,.004),(x,.066,-.092)],.007,p.iron)
+    bottles = [
+        (-.47,.034,.215,p.mat("Sirap rose","b92c46",0,.22),ivory),
+        (-.35,.033,.205,p.mat("Pandan syrup","2e7d47",0,.24),ivory),
+        (-.23,.035,.225,p.mat("Barley amber","c47c2b",0,.24),p.iron),
+        (-.11,.032,.195,p.mat("Kicap dark","281b15",0,.20),red),
+        (.02,.034,.220,p.mat("Orange cordial","d46c26",0,.24),ivory),
+        (.15,.033,.210,p.mat("Lime cordial","6ea338",0,.24),ivory),
+        (.28,.035,.225,p.mat("Sirap rose","b92c46",0,.22),p.iron),
+        (.41,.032,.195,p.mat("Kicap dark","281b15",0,.20),red),
+    ]
+    for x,r,h,bmat,cap in bottles:
+        p.lathe(x,-.006,[(.024,r*.92),(.030,r),(.024+h*.62,r),(.024+h*.78,r*.44),
+                         (.024+h*.92,r*.42)],bmat,20)
+        p.lathe(x,-.006,[(.024+h*.91,r*.46),(.024+h,r*.45)],cap,20)
+        # Paper neck/body label strip for close-up readability.
+        p.lathe(x,-.006,[(.024+h*.22,r+.0012),(.024+h*.48,r+.0012)],ivory,20)
+    p.finish("syrup_shelf")
+
+
+def exhaust_fan():
+    # Classic Malaysian square kitchen wall extraction fan with shutter louvres and pull chain.
+    housing = p.mat("Fan enamel","dcd9cc",.08,.45)
+    p.box((0,0,0),(.44,.044,.44),housing,.008)
+    p.box((0,-.016,0),(.36,.024,.36),p.iron,.004)
+    # Recessed circular shroud, central hub and 5 radial impeller blades facing -Y.
+    p.rod((0,.008,0),(0,-.018,0),.044,p.iron,sides=20)
+    for i in range(5):
+        a = i * math.tau / 5
+        p.rod((.035*math.cos(a),-.008,.035*math.sin(a)),
+              (.150*math.cos(a),-.012,.150*math.sin(a)),.022,p.steel,top=.030,sides=8)
+    # Six tilted horizontal safety louvres across the front opening.
+    for i in range(6):
+        z = -.14 + i * .056
+        p.box((0,-.028,z),(.345,.020,.010),housing,.002)
+    # Pull-cord chain hanging on the right.
+    p.rod((.18,-.020,-.22),(.18,-.022,-.56),.0022,p.edge,sides=8)
+    p.lathe(.18,-.022,[(-.58,.009),(-.56,.011),(-.55,.006)],ivory,12)
+    p.finish("exhaust_fan")
+
+
+def sink_fittings():
+    # Under-sink PVC waste drop, U-trap and wall supply valves (origin at floor under basin).
+    pvc = p.mat("PVC grey","b7bbb8",0,.48)
+    p.rod((0,0,.66),(0,0,.43),.022,pvc,sides=18)
+    p.rod((0,0,.43),(0,.06,.39),.022,pvc,sides=18)
+    p.rod((0,.06,.39),(0,.11,.44),.022,pvc,sides=18)
+    p.rod((0,.11,.44),(0,.29,.44),.021,pvc,sides=18)
+    # Wall flange collar and twin braided supply risers with brass angle valves.
+    p.rod((0,.275,.44),(0,.295,.44),.042,p.edge,sides=20)
+    for dx in (-.09,.09):
+        p.rod((dx,.27,.54),(dx,.295,.54),.024,p.edge,sides=14)
+        p.rod((dx,.23,.54),(dx,.27,.54),.011,p.brass,sides=12)
+        p.rod((dx,.23,.54),(dx,.18,.68),.007,p.steel,sides=10)
+    p.finish("sink_plumbing")
+
+    # Wall-mounted stainless wire soap caddy above the dishwashing sink.
+    soap_green = p.mat("Dish soap","2f8d57",0,.24)
+    p.box((0,0,.010),(.42,.13,.020),p.steel,.004)
+    p.box((0,.058,.034),(.42,.014,.064),p.edge,.003)
+    p.rod((-.20,-.058,.054),(.20,-.058,.054),.004,p.edge)
+    for x in (-.19,.19):
+        p.rod((x,-.058,.020),(x,-.058,.054),.004,p.edge)
+    # Dishwashing detergent squeeze bottle with flip nozzle.
+    p.lathe(-.10,-.005,[(.020,.028),(.026,.034),(.148,.034),(.172,.016),(.184,.015)],soap_green,20)
+    p.lathe(-.10,-.005,[(.182,.018),(.202,.016),(.212,.007)],ivory,16)
+    p.lathe(-.10,-.005,[(.065,.0352),(.125,.0352)],ivory,20)
+    # Wooden-backed scrubbing brush resting on the right.
+    p.box((.09,-.005,.032),(.13,.046,.020),p.timber,.005,.18)
+    p.box((.09,-.005,.048),(.122,.040,.014),ivory,.003,.18)
+    p.finish("sink_rack")
+
+
 if __name__=="__main__":
     shelf()
     table_service()
@@ -282,3 +422,9 @@ if __name__=="__main__":
     calendar_page()
     bench_parts()
     folded_towel()
+    ghee_mug()
+    napkin_holder()
+    prep_storage()
+    syrup_shelf()
+    exhaust_fan()
+    sink_fittings()

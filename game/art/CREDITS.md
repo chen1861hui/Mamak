@@ -23,4 +23,4 @@ The character clips are included in the original models. Local adaptations smoot
 
 The colour maps are graded for the shop palette. Each `_nr` texture packs the source OpenGL normal X and Y into red and green, with roughness in blue. The steel also carries handprint and wiping masks. The terrazzo set is 2K and the other sets are 1K. [Poly Haven licence](https://polyhaven.com/license) · [ambientCG licence](https://docs.ambientcg.com/license/)
 
-The floor wear mask, towel pattern, tin and bottle labels, calendar, clock dial, furniture, fittings, architecture modules, scooter, shop signage and fictional football broadcast were made for Kedai Mamak.
+The floor wear mask, towel pattern, tin and bottle labels, calendar, clock dial, furniture, fittings, architecture modules, scooter, shop signage, fictional football broadcast, and close-range counter/wall props (ghee mug, napkin holder, under-shelf baskets and trays, cordial bottle shelf, kitchen exhaust fan, sink plumbing and soap caddy) were made for Kedai Mamak.

@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://art/finishes/brushed_steel.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://art/finishes/steel_color.jpg" id="2"]
+[ext_resource type="Texture2D" path="res://art/finishes/steel_nr.webp" id="3"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/steel_color = ExtResource("2")
+shader_parameter/steel_nr = ExtResource("3")
+shader_parameter/metallicity = 0.82
+shader_parameter/surface_roughness = 0.22
+shader_parameter/repeat_m = 0.52
