@@ -1,23 +1,43 @@
 extends Node3D
 ## MakeHuman actor. Its origin is between the feet and it faces +Z.
 
-enum Body { REGULAR, YOUNG_WOMAN, OLDER_MAN }
+enum Body {
+	REGULAR,
+	YOUNG_WOMAN,
+	OLDER_MAN,
+	SLIM_YOUNG_MAN,
+	HEAVY_UNCLE,
+	SHORT_OLDER_WOMAN,
+	OFFICE_WORKER,
+}
 @export var body := Body.REGULAR
 
 const MODELS := [
 	preload("res://people/regular.glb"),
 	preload("res://people/young_woman.glb"),
 	preload("res://people/older_man.glb"),
+	preload("res://people/slim_young_man.glb"),
+	preload("res://people/heavy_uncle.glb"),
+	preload("res://people/short_older_woman.glb"),
+	preload("res://people/office_worker.glb"),
 ]
 const SHIRT_MASKS := [
 	preload("res://people/regular_shirt_mask.png"),
 	preload("res://people/young_woman_shirt_mask.png"),
 	preload("res://people/older_man_shirt_mask.png"),
+	preload("res://people/slim_young_man_shirt_mask.png"),
+	preload("res://people/heavy_uncle_shirt_mask.png"),
+	preload("res://people/short_older_woman_shirt_mask.png"),
+	preload("res://people/office_worker_shirt_mask.png"),
 ]
 const SHIRT_SHADER := preload("res://people/shirt_tint.gdshader")
-# Lift the sampled Sit hips onto the 0.46 m plastic seat.
-const SEAT_LIFTS := [0.078, 0.085, 0.039]
-const APRON_DEPTHS := [0.175, 0.156, 0.167]
+const HAIR_SHADER := preload("res://people/hair_cutout.gdshader")
+# Lift the sampled Sit hips onto the 0.46 m plastic seat; LimbPose keeps soles on the floor.
+const SEAT_LIFTS := [0.048, 0.079, 0.031, 0.027, 0.057, 0.082, 0.049]
+# Measured front chest/belly depth so co-op aprons sit flush across slim to heavy builds.
+const APRON_DEPTHS := [0.200, 0.177, 0.192, 0.182, 0.248, 0.208, 0.182]
+# Station badge height (~10 cm above each variant's crown).
+const BADGE_HEIGHTS := [1.79, 1.72, 1.77, 1.89, 1.82, 1.66, 1.84]
 const SHIRTS := ["526b68", "9b6256", "576b86", "8c805f", "754b54", "516950"]
 
 var model: Node3D
@@ -36,26 +56,32 @@ func build(_art, shirt_tint := "") -> void:
 	limbs.actor = self
 	limbs.active = false
 	skeleton.add_child(limbs)
-	if not shirt_tint.is_empty():
-		_tint_shirt(shirt_tint)
+	_apply_materials(shirt_tint)
 	player = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	for clip in [&"Idle", &"Walk", &"Sit"]:
 		player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	player.animation_finished.connect(_on_animation_finished)
 	pose(false, 0.0)
 
-func _tint_shirt(tint: String) -> void:
+func _apply_materials(tint: String) -> void:
 	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		for i in mesh.mesh.get_surface_count():
 			var source := mesh.mesh.surface_get_material(i) as StandardMaterial3D
-			if source == null or source.resource_name != "Character":
+			if source == null:
 				continue
-			var material := ShaderMaterial.new()
-			material.shader = SHIRT_SHADER
-			material.set_shader_parameter("atlas", source.albedo_texture)
-			material.set_shader_parameter("shirt_mask", SHIRT_MASKS[body])
-			material.set_shader_parameter("shirt_tint", Color(tint))
-			mesh.set_surface_override_material(i, material)
+			if source.resource_name == "Character":
+				var material := ShaderMaterial.new()
+				material.shader = SHIRT_SHADER
+				material.set_shader_parameter("atlas", source.albedo_texture)
+				material.set_shader_parameter("shirt_mask", SHIRT_MASKS[body])
+				material.set_shader_parameter("shirt_tint", Color(tint) if not tint.is_empty() else Color.WHITE)
+				material.set_shader_parameter("tint_amount", 0.0 if tint.is_empty() else 1.0)
+				mesh.set_surface_override_material(i, material)
+			elif source.resource_name == "Hair and Brows":
+				var hair_mat := ShaderMaterial.new()
+				hair_mat.shader = HAIR_SHADER
+				hair_mat.set_shader_parameter("atlas", source.albedo_texture)
+				mesh.set_surface_override_material(i, hair_mat)
 
 func pose(seated: bool, walk_dt: float) -> void:
 	if player == null:
