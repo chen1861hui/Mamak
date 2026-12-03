@@ -237,6 +237,7 @@ func shop_full() -> void:
 	network_status.text = "这家店已经有 4 个人了。"
 
 func _valid_pose(view: Transform3D) -> bool:
+	# The camera reaches roughly 2 m at the top of a jump.
 	return view.is_finite() and view.origin.x>=Layout.VALID_X_MIN and view.origin.x<=Layout.VALID_X_MAX and view.origin.z>=Layout.VALID_Z_MIN and view.origin.z<=Layout.VALID_Z_MAX and view.origin.y>0.4 and view.origin.y<2.5 and absf(view.basis.determinant()-1.0)<0.02
 
 @rpc("any_peer","call_remote","unreliable_ordered",1)
@@ -248,7 +249,12 @@ func worker_pose(view: Transform3D) -> void:
 		w.view.global_transform = view.orthonormalized()
 
 func _avatar(station: int, view: Transform3D, item: String, folds: int, dt: float) -> void:
-	var person: Node3D = avatars.get(station)
+	var person: Person = avatars.get(station)
+	var feet := Vector3(view.origin.x,maxf(0.0,view.origin.y-shop.EYE_HEIGHT),view.origin.z)
+	var speed := 0.0
+	if person and person.visible:
+		var displacement := feet-person.position
+		speed = Vector2(displacement.x,displacement.z).length()/dt
 	if not person:
 		person = Person.new()
 		add_child(person)
@@ -263,11 +269,11 @@ func _avatar(station: int, view: Transform3D, item: String, folds: int, dt: floa
 		person.set_meta("folds",0)
 		avatars[station] = person
 	person.show()
-	var feet := Vector3(view.origin.x,0,view.origin.z)
-	var walking := person.position.distance_to(feet)>0.015
 	person.position = feet
 	person.rotation.y = atan2(-view.basis.z.x,-view.basis.z.z)
+	var walking: bool = speed > 0.2 and speed <= shop.SPRINT_SPEED*1.45
 	person.pose(false,dt if walking else 0.0)
+	person.player.speed_scale = clampf(speed/shop.WALK_SPEED,0.7,1.6) if walking else 1.0
 	if person.get_meta("item")!=item or person.get_meta("folds")!=folds:
 		person.set_meta("item",item)
 		person.set_meta("folds",folds)
@@ -296,7 +302,7 @@ func tick(dt: float) -> void:
 	if cadence < SNAP_INTERVAL:
 		return
 	if guest_client:
-		worker_pose.rpc_id(1,shop.cam.global_transform)
+		worker_pose.rpc_id(1,shop.avatar_view())
 	else:
 		var shown := []
 		for w in stations:
@@ -312,10 +318,10 @@ func send_action(action: String) -> void:
 	if shop.hit.is_empty():
 		return
 	var body: Node = shop.hit.collider
-	interact.rpc_id(1,action,shop.cam.global_transform,shop._tag(),int(body.get_meta("id",0)),shop.hand,shop.placing,shop.angle)
+	interact.rpc_id(1,action,shop.cam.global_transform,shop._tag(),int(body.get_meta("id",0)),shop.grill_index(shop.hit),shop.hand,shop.placing,shop.angle)
 
 @rpc("any_peer","reliable")
-func interact(action: String,view: Transform3D,tag: String,dish_id: int,hand: String,free: bool,yaw: float) -> void:
+func interact(action: String,view: Transform3D,tag: String,dish_id: int,grill_slot: int,hand: String,free: bool,yaw: float) -> void:
 	if not multiplayer.is_server() or not active:
 		return
 	var w = station_of_peer(multiplayer.get_remote_sender_id())
@@ -323,7 +329,7 @@ func interact(action: String,view: Transform3D,tag: String,dish_id: int,hand: St
 		return
 	if queued_actions.filter(func(r): return r.station == w.station).size() >= 8:
 		return
-	queued_actions.append({"station":w.station,"action":action,"view":view.orthonormalized(),"tag":tag,"id":dish_id,"hand":hand,"free":free,"yaw":yaw})
+	queued_actions.append({"station":w.station,"action":action,"view":view.orthonormalized(),"tag":tag,"id":dish_id,"grill_slot":grill_slot,"hand":hand,"free":free,"yaw":yaw})
 
 func _apply_action(request: Dictionary) -> void:
 	var worker = stations[request.station-2]
@@ -334,8 +340,9 @@ func _apply_action(request: Dictionary) -> void:
 	var picked: Dictionary = shop.get_world_3d().direct_space_state.intersect_ray(query)
 	if picked.is_empty() or picked.collider.is_queued_for_deletion() or picked.collider.get_meta("tag","")!=request.tag or int(picked.collider.get_meta("id",0))!=request.id:
 		return
-	if shop.flipping and request.tag=="grill":
+	if request.tag=="grill" and shop.grill_index(picked)!=request.grill_slot:
 		return
+	var pose: Transform3D = worker.view.global_transform
 	worker.view.global_transform = view
 	worker.hit = picked
 	worker.placing = request.free and worker.hand!=""
@@ -343,6 +350,7 @@ func _apply_action(request: Dictionary) -> void:
 	shop.actor = worker
 	shop._act(request.action)
 	shop.actor = shop.local_worker
+	worker.view.global_transform = pose
 
 func tell_worker(worker, message: String) -> void:
 	if worker.peer != 0:
@@ -357,8 +365,8 @@ func guest_notice(message: String) -> void:
 	shop._tell(message)
 
 func _snapshot() -> Dictionary:
-	var data: Dictionary = shop.capture_state()
-	var views := [shop.cam.global_transform]
+	var data: Dictionary = shop.capture_state(true)
+	var views := [shop.avatar_view()]
 	var online := [true]
 	for w in stations:
 		views.append(w.view.global_transform)
@@ -366,10 +374,6 @@ func _snapshot() -> Dictionary:
 		data.workers[w.station-1].erase("token")
 	data["views"] = views
 	data["online"] = online
-	data["face"] = shop.face
-	data["bread_pose"] = shop.bread.transform if shop.bread else Transform3D.IDENTITY
-	data["flip"] = shop.flipping
-	data["tool"] = shop.spatula.global_transform
 	data.erase("player")
 	return data
 
@@ -405,11 +409,3 @@ func _apply_world(data: Dictionary) -> void:
 	_hide_avatars_except(shown)
 	if shop.hand!=mine.hand or shop.local_worker.dough_folds!=mine.folds or shop.local_worker.stock!=mine.stock:
 		shop._set_hand(mine.hand,mine.folds,mine.stock)
-	shop.face=data.face
-	if shop.bread:
-		shop.bread.transform=data.bread_pose
-		shop._color_bread()
-	shop.flipping=data.flip
-	if shop.flipping:
-		shop.spatula.visible=true
-		shop.spatula.global_transform=data.tool

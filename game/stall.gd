@@ -5,18 +5,21 @@ const Service = preload("res://service.gd")
 const Diner = preload("res://diner.gd")
 const Dishwash = preload("res://dishwash.gd")
 const Layout = preload("res://layout_v3.gd")
+const GrillSlot = preload("res://grill_slot.gd")
 const READY := 4.0
 const BURN := 11.0
 const REACH := 3.2
-const FLIP_DURATION := 0.66
-const FLIP_SCOOP := 0.20
-const FLIP_LAND := 0.53
-const FLIP_TURNOVER := (FLIP_SCOOP + FLIP_LAND) / 2.0
-const GRILL_SURFACE := Vector3(0,0.505,0.06)
+const GRILL_SPOTS := [Vector3(0,0.505,0.06),Vector3(0.64,0.505,0.06),Vector3(-0.64,0.505,0.06)]
 const SAVE_VERSION := 2
 const AUTOSAVE_INTERVAL := 1.0
 const WALK_SPEED := 3.1
 const CRATE_WALK_SPEED := 2.3
+const SPRINT_SPEED := WALK_SPEED * 1.6
+const JUMP_SPEED := 3.15
+const GRAVITY := 12.0
+const BODY_HEIGHT := 1.72
+const EYE_OFFSET := 0.71
+const EYE_HEIGHT := BODY_HEIGHT * 0.5 + EYE_OFFSET
 # Height of an item's collision centre above the surface it rests on.
 const ITEM_LIFT := {"crate":0.163}
 # Free worktop spots used when a saved shift resumes without the second station.
@@ -39,12 +42,8 @@ var tips := ConfigFile.new()
 var tips_file := "user://kitchen-tips.cfg"
 var tip_key := ""
 var tip_left := 0.0
-var bread: Node3D
+var grill_slots: Array[GrillSlot] = []
 var spatula: Node3D
-var flipping := false
-var flip_time := 0.0
-var flip_start: Transform3D
-var scoop_pose: Transform3D
 var carry_model: Node3D
 var ghost: Node3D
 const Worker = preload("res://shift_worker.gd")
@@ -52,13 +51,9 @@ var local_worker := Worker.new()
 var actor := local_worker
 var network := preload("res://shift_network.gd").new()
 var next_dish_id := 1
-var flip_view: Node3D
 var hand: String:
 	get: return actor.hand
 	set(value): actor.hand = value
-var face := 0
-var heat := [0.0, 0.0]
-var ruined := false
 var portions := 0
 var delivered := 0
 var lost := 0
@@ -69,8 +64,15 @@ var angle: float:
 	get: return actor.angle
 	set(value): actor.angle = value
 const CONTROLS_FILE := "user://controls.cfg"
+var controls_file := CONTROLS_FILE
 var gestures := false
+var view_bob := true
+var bob_toggle := CheckButton.new()
+var bob_phase := 0.0
+var bob_offset := Vector2.ZERO
+var jump_requested := false
 var drag_action := ""
+var dragged_slot := -1
 var drag := Vector2.ZERO
 var furthest_push := 0.0
 var dragged_dough: PrepDough
@@ -123,7 +125,7 @@ func _ready() -> void:
 	add_child(player)
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.29
-	capsule.height = 1.72
+	capsule.height = BODY_HEIGHT
 	var shape := CollisionShape3D.new()
 	shape.shape = capsule
 	player.add_child(shape)
@@ -133,12 +135,14 @@ func _ready() -> void:
 	network.name = "Coop"
 	add_child(network)
 	network.setup(self)
-	cam.position.y = 0.71
+	cam.position.y = EYE_OFFSET
 	cam.rotation.x = -0.21
 	cam.fov = 72
 	cam.near = 0.035
 	spatula = art.spatula(self)
 	spatula.visible = false
+	for spot in GRILL_SPOTS:
+		grill_slots.append(GrillSlot.new(spot,art.spatula(self)))
 	_build_hud()
 	_pause(true)
 
@@ -202,19 +206,32 @@ func _build_hud() -> void:
 	_label(list,title,38)
 	title.text = "Kedai Mamak  /  开档"
 	_label(list,menu_text,20)
-	menu_text.text = "营业日：在后角电脑订面料，等 abang 送到后门，把箱子搬进来倒进面料碗。\n翻 BUKA 挂牌开门，接单、做 roti kosong、送桌，到 BAYAR 收款。\n营业中途退出会自动存档，下次从同一刻继续。\n\nWASD 移动　鼠标转头　E 交谈或操作\nF 自由摆放物品　R 旋转　左键确认　Esc 暂停\nT 预览一小时后的光线"
+	menu_text.text = "营业日：在后角电脑订面料，等 abang 送到后门，把箱子搬进来倒进面料碗。\n翻 BUKA 挂牌开门，接单、做 roti kosong、送桌，到 BAYAR 收款。\n营业中途退出会自动存档，下次从同一刻继续。\n\nWASD 移动　Shift 冲刺　空格 跳跃　鼠标转头　E 交谈或操作\nF 自由摆放物品　R 旋转　左键确认　Esc 暂停\nT 预览一小时后的光线"
+	var controls := HBoxContainer.new()
+	list.add_child(controls)
+	controls.add_theme_constant_override("separation",20)
 	var mode := OptionButton.new()
-	list.add_child(mode)
+	controls.add_child(mode)
 	mode.add_item("厨房操作　·　按键")
 	mode.add_item("厨房操作　·　鼠标手势")
 	var settings := ConfigFile.new()
-	if settings.load(CONTROLS_FILE)==OK:
+	if controls_file!="" and settings.load(controls_file)==OK:
 		gestures = settings.get_value("kitchen","gestures",false) == true
+		view_bob = settings.get_value("view","bob",true) == true
 	mode.select(int(gestures))
 	mode.item_selected.connect(func(index: int):
 		gestures = index == 1
 		settings.set_value("kitchen","gestures",gestures)
-		settings.save(CONTROLS_FILE))
+		if controls_file!="":
+			settings.save(controls_file))
+	controls.add_child(bob_toggle)
+	bob_toggle.text = "视角晃动"
+	bob_toggle.button_pressed = view_bob
+	bob_toggle.toggled.connect(func(on: bool):
+		view_bob = on
+		settings.set_value("view","bob",on)
+		if controls_file!="":
+			settings.save(controls_file))
 	list.add_child(start)
 	start.custom_minimum_size.y = 45
 	start.pressed.connect(_start_shift.bind(true))
@@ -324,8 +341,10 @@ func _pause(on: bool) -> void:
 	paused = on
 	overlay.visible = on
 	pending = ""
+	jump_requested = false
 	_end_drag()
 	if on:
+		_set_bob(Vector2.ZERO,0.0)
 		save_business()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on or _summary_active() else Input.MOUSE_MODE_CAPTURED
 
@@ -351,6 +370,7 @@ func _input(event: InputEvent) -> void:
 		if _summary_active():
 			return
 		match event.keycode:
+			KEY_SPACE: jump_requested = true
 			KEY_E:
 				var cooking := _cooking_action()
 				if cooking=="":
@@ -369,8 +389,16 @@ func _input(event: InputEvent) -> void:
 		if drag_action != "":
 			drag += event.relative
 			furthest_push = maxf(furthest_push,-drag.y)
-			if drag_action=="knead" and is_instance_valid(dragged_dough) and dragged_dough.remaining<=0.0:
-				dragged_dough.pose(clampf(-drag.y/55.0,0.0,1.0))
+			if drag_action in ["knead","stretch"] and is_instance_valid(dragged_dough) and dragged_dough.remaining<=0.0:
+				var parent := dragged_dough.get_parent() as Node3D
+				var right := parent.global_basis.inverse() * cam.global_basis.x
+				var yaw := atan2(-right.z,right.x)
+				if drag_action=="knead":
+					var push := clampf(-drag.y/55.0,0.0,1.0)
+					var fold := clampf((drag.y+furthest_push)/45.0,0.0,1.0) * clampf(furthest_push/34.0,0.0,1.0)
+					dragged_dough.preview_knead(push,fold,yaw)
+				else:
+					dragged_dough.preview_stretch(clampf(drag.x/72.0,-1.0,1.0),yaw)
 			elif drag_action=="wash":
 				if absf(event.relative.x) > 0.0:
 					var s := 1 if event.relative.x > 0.0 else -1
@@ -394,6 +422,7 @@ func _input(event: InputEvent) -> void:
 			elif gestures:
 				drag_action = _cooking_action()
 				dragged_dough = prep_ball
+				dragged_slot = grill_index(hit) if drag_action=="flip" else -1
 				drag = Vector2.ZERO
 				furthest_push = 0.0
 				scrub_sign = 0
@@ -401,7 +430,7 @@ func _input(event: InputEvent) -> void:
 				scrub_last_dir = 0
 				scrub_turns = 0
 		elif drag_action != "":
-			if drag_action!=_cooking_action() or (drag_action in ["knead","stretch"] and dragged_dough!=prep_ball):
+			if drag_action!=_cooking_action() or (drag_action in ["knead","stretch"] and dragged_dough!=prep_ball) or (drag_action=="flip" and dragged_slot!=grill_index(hit)):
 				_end_drag()
 				return
 			if drag_action=="wash":
@@ -416,12 +445,13 @@ func _input(event: InputEvent) -> void:
 			_end_drag()
 
 func _end_drag() -> void:
-	if drag_action=="knead" and is_instance_valid(dragged_dough):
+	if drag_action in ["knead","stretch"] and is_instance_valid(dragged_dough):
 		dragged_dough.pose()
 	elif drag_action=="wash":
 		dishwash._pose()
 	drag_action = ""
 	dragged_dough = null
+	dragged_slot = -1
 	scrub_sign = 0
 	scrub_span = 0.0
 	scrub_last_dir = 0
@@ -432,7 +462,8 @@ func _cooking_action() -> String:
 		return ""
 	if prep_ball:
 		return "knead" if prep_ball.folds < PrepDough.FOLDS else "stretch"
-	if _tag()=="grill" and bread and not flipping and not ruined and minf(heat[0],heat[1])<READY:
+	var slot := _aimed_grill_slot()
+	if slot and slot.bread and not slot.flipping and not slot.ruined and not slot.cooked(READY):
 		return "flip"
 	if _tag()=="sink" and dishwash.needs_scrub():
 		return "wash"
@@ -453,6 +484,10 @@ func _physics_process(dt: float) -> void:
 			save_now = true
 	_autosave(dt)
 	if _summary_active():
+		jump_requested = false
+		_end_drag()
+		_move_player(dt,Vector2.ZERO,false)
+		_set_bob(Vector2.ZERO,0.0)
 		_show_summary()
 		_update_hud()
 		prompt.text = notice if notice_time > 0.0 else ""
@@ -467,24 +502,17 @@ func _physics_process(dt: float) -> void:
 	var axis := Vector2.ZERO
 	if not paused:
 		axis = Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W))).normalized()
-	var direction := player.transform.basis*Vector3(axis.x,0,axis.y)
-	var speed := CRATE_WALK_SPEED if hand=="crate" else WALK_SPEED
-	player.velocity = Vector3(direction.x*speed,-2.3,direction.z*speed)
-	player.move_and_slide()
-	player.position.x = clampf(player.position.x,Layout.PLAYER_X_MIN,Layout.PLAYER_X_MAX)
-	player.position.z = clampf(player.position.z,Layout.PLAYER_Z_MIN,Layout.PLAYER_Z_MAX)
+	var sprinting := not paused and hand!="crate" and Input.is_physical_key_pressed(KEY_SHIFT)
+	_move_player(dt,axis,sprinting)
+	_update_bob(dt,sprinting)
 	var query := PhysicsRayQueryParameters3D.create(cam.global_position,cam.global_position-cam.global_basis.z*REACH,1,[player.get_rid()])
 	hit = get_world_3d().direct_space_state.intersect_ray(query)
 	if network.is_guest() and pending!="" and pending!="place":
 		network.send_action(pending)
 		pending = ""
-	if flipping and not network.is_guest():
-		pending = ""
-		_animate_flip(dt)
-	elif bread and not ruined and not network.is_guest():
-		heat[face] += dt
-		ruined = heat[face] >= BURN
-		_color_bread()
+	if not network.is_guest():
+		for slot in grill_slots:
+			slot.advance(dt,READY,BURN)
 	if pending != "":
 		var action := pending
 		pending = ""
@@ -494,12 +522,48 @@ func _physics_process(dt: float) -> void:
 		if ghost.visible:
 			ghost.global_position = _drop_point(true)
 			ghost.rotation.y = angle
-	if not flipping:
-		spatula.visible = hand=="" and _tag()=="grill"
-		if spatula.visible:
-			spatula.global_transform = _spatula_rest()
+	var slot := _aimed_grill_slot()
+	spatula.visible = hand=="" and slot!=null and not slot.flipping
+	if spatula.visible:
+		spatula.global_transform = GrillSlot.spatula_rest(cam.global_transform)
 	notice_time = maxf(0,notice_time-dt)
 	_update_hud()
+
+func _move_player(dt: float, axis: Vector2, wants_sprint: bool) -> void:
+	var direction := player.basis * Vector3(axis.x,0.0,axis.y)
+	var speed := CRATE_WALK_SPEED if hand=="crate" else (SPRINT_SPEED if wants_sprint else WALK_SPEED)
+	var vertical := player.velocity.y - GRAVITY * dt
+	if jump_requested and player.is_on_floor():
+		vertical = JUMP_SPEED
+	jump_requested = false
+	player.velocity = Vector3(direction.x*speed,vertical,direction.z*speed)
+	player.move_and_slide()
+	player.position.x = clampf(player.position.x,Layout.PLAYER_X_MIN,Layout.PLAYER_X_MAX)
+	player.position.z = clampf(player.position.z,Layout.PLAYER_Z_MIN,Layout.PLAYER_Z_MAX)
+
+func _update_bob(dt: float, sprinting: bool) -> void:
+	if not view_bob or placing or drag_action!="" or paused:
+		_set_bob(Vector2.ZERO,0.0)
+		return
+	var velocity := player.get_real_velocity()
+	var speed := Vector2(velocity.x,velocity.z).length() if player.is_on_floor() else 0.0
+	bob_phase = fposmod(bob_phase + speed * 2.4 * dt,TAU)
+	var amount := clampf(speed/WALK_SPEED,0.0,1.0) * (1.35 if sprinting else 1.0)
+	if hand=="crate":
+		amount *= 0.55
+	var sway := sin(bob_phase) * amount
+	var offset := Vector2(0.014*sway,0.015*cos(bob_phase*2.0)*amount)
+	var blend := 1.0-exp(-15.0*dt)
+	_set_bob(bob_offset.lerp(offset,blend),lerpf(cam.rotation.z,0.009*sway,blend))
+
+func _set_bob(offset: Vector2, roll: float) -> void:
+	bob_offset = offset
+	cam.position = Vector3(offset.x,EYE_OFFSET+offset.y,0.0)
+	cam.rotation.z = roll
+
+func avatar_view() -> Transform3D:
+	return Transform3D(player.global_basis * Basis(Vector3.RIGHT,cam.rotation.x),
+		player.to_global(Vector3(0.0,EYE_OFFSET,0.0)))
 
 func _autosave(dt: float) -> void:
 	if not business or mirrored:
@@ -527,8 +591,8 @@ func _act(action: String) -> void:
 			prep_ball.knead()
 		elif action=="stretch" and prep_ball.folds==PrepDough.FOLDS and prep_ball.remaining<=0.0:
 			_stretch()
-	elif action=="flip" and _tag()=="grill" and bread and not ruined and hand=="" and not flipping:
-		_flip()
+	elif action=="flip" and _cooking_action()=="flip":
+		_aimed_grill_slot().flip(actor.view.global_transform)
 	elif action=="wash" and _tag()=="sink" and hand=="" and dishwash.needs_scrub() and dishwash.remaining<=0.0:
 		dishwash.scrub()
 	elif action=="wash_all" and _tag()=="sink" and hand=="" and dishwash.needs_scrub():
@@ -536,6 +600,28 @@ func _act(action: String) -> void:
 
 func _tag() -> String:
 	return "" if hit.is_empty() or not is_instance_valid(hit.collider) or hit.collider.is_queued_for_deletion() else str(hit.collider.get_meta("tag",""))
+
+func grill_index(picked: Dictionary) -> int:
+	if picked.is_empty() or not is_instance_valid(picked.collider) or picked.collider!=stations.grill or picked.normal.y<0.8:
+		return -1
+	var grill: Node3D = stations.grill
+	var local := grill.to_local(picked.position)
+	var nearest := 0
+	var distance := INF
+	for i in range(GRILL_SPOTS.size()):
+		var offset: Vector3 = GRILL_SPOTS[i] - local
+		var gap := offset.length_squared()
+		if gap < distance:
+			nearest = i
+			distance = gap
+	return nearest
+
+func _aimed_grill_slot() -> GrillSlot:
+	var index := grill_index(hit)
+	return grill_slots[index] if index >= 0 else null
+
+func grill_point(index: int) -> Vector3:
+	return stations.grill.to_global(GRILL_SPOTS[index])
 
 func _tell(message: String) -> void:
 	if actor != local_worker:
@@ -599,10 +685,11 @@ func _set_hand(item: String, folds := 0, stock := 0) -> void:
 		carry_model.position = Vector3(0.0,-0.47,-0.62)
 		carry_model.rotation.x = 0.05
 	if hand=="raw":
-		carry_model.scale = Vector3(0.5,1.0,0.55)
+		carry_model.scale = Vector3(0.56,1.28,0.66)
 		var stretch := carry_model.create_tween().set_parallel(true)
-		stretch.tween_property(carry_model,"scale",Vector3.ONE,0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		stretch.tween_property(carry_model,"rotation:y",PI*0.85,0.32)
+		stretch.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		stretch.tween_property(carry_model,"scale",Vector3.ONE,0.32)
+		stretch.tween_property(carry_model,"rotation:y",PI*0.50,0.32)
 
 func _set_place(on: bool) -> void:
 	placing = on
@@ -754,8 +841,9 @@ func _workers() -> Array:
 	return [local_worker] + network.stations
 
 func has_food_or_stock() -> bool:
-	if bread and not ruined:
-		return true
+	for slot in grill_slots:
+		if slot.bread and not slot.ruined:
+			return true
 	for w in _workers():
 		if w.hand in ["mix","raw","cooked","meal","crate"]:
 			return true
@@ -775,7 +863,10 @@ func crate_portions() -> int:
 	return total
 
 func leftover_food() -> int:
-	var count := 1 if bread and not ruined else 0
+	var count := 0
+	for slot in grill_slots:
+		if slot.bread and not slot.ruined:
+			count += 1
 	for w in _workers():
 		if w.hand in ["mix","raw","cooked","meal"]:
 			count += 1
@@ -812,63 +903,6 @@ func _stretch() -> void:
 	body.remove_from_group("dishes")
 	body.queue_free()
 	_set_hand("raw")
-
-func _flip() -> void:
-	flipping = true
-	flip_time = 0.0
-	spatula.visible = true
-	flip_view = actor.view
-	flip_start = _spatula_rest()
-	var approach := flip_view.global_position - bread.global_position
-	var heading := atan2(approach.x,approach.z) + 0.68
-	var basis := Basis(Vector3.UP,heading)
-	scoop_pose = Transform3D(basis,bread.global_position + basis.z*0.032)
-
-func _spatula_rest() -> Transform3D:
-	var view: Node3D = flip_view if flipping and is_instance_valid(flip_view) else cam
-	var pose := view.global_transform
-	pose.origin = view.to_global(Vector3(0.19,-0.16,-0.73))
-	pose.basis = pose.basis * Basis(Vector3.UP,0.55) * Basis(Vector3.RIGHT,0.22)
-	return pose
-
-func _animate_flip(dt: float) -> void:
-	var previous := flip_time
-	flip_time = minf(flip_time + dt, FLIP_DURATION)
-	# Slide under the near edge, lift together, then let the bread turn in the air.
-	if flip_time < FLIP_SCOOP:
-		var slide := smoothstep(0.0,FLIP_SCOOP,flip_time)
-		spatula.global_transform = flip_start.interpolate_with(scoop_pose,slide)
-	elif flip_time <= FLIP_LAND:
-		var flight := inverse_lerp(FLIP_SCOOP,FLIP_LAND,flip_time)
-		var arc := sin(PI*flight)
-		bread.rotation.x = PI*flight
-		bread.position.y = GRILL_SURFACE.y + 0.25*arc + 0.014*(1.0-cos(PI*flight))
-		spatula.global_transform = scoop_pose
-		spatula.position += (Vector3.UP*0.105 + scoop_pose.basis.z*0.13)*arc
-		spatula.rotate_object_local(Vector3.RIGHT,0.40*arc)
-	else:
-		bread.position = GRILL_SURFACE
-		bread.rotation.x = 0
-		var withdraw := smoothstep(FLIP_LAND,FLIP_DURATION,flip_time)
-		spatula.global_transform = scoop_pose.interpolate_with(_spatula_rest(),withdraw)
-	if previous < FLIP_TURNOVER and flip_time >= FLIP_TURNOVER:
-		face = 1-face
-		_color_bread()
-	if flip_time >= FLIP_DURATION:
-		flipping = false
-
-func _color_bread() -> void:
-	var crust: ShaderMaterial = bread.get_child(0).material_override
-	crust.set_shader_parameter("toast",clampf(heat[1-face]/READY,0,1))
-	crust.set_shader_parameter("char_amount",1.0 if ruined else 0.0)
-
-func _clear_grill() -> void:
-	bread.queue_free()
-	bread = null
-	heat = [0.0,0.0]
-	ruined = false
-	face = 0
-	flipping = false
 
 func _tutorial(action: String) -> String:
 	if action=="" or paused:
@@ -933,26 +967,28 @@ func _use() -> void:
 			if hand!="":
 				_place()
 		"grill":
-			if not bread and hand=="raw":
-				bread = art.roti(stations.grill)
-				bread.position = GRILL_SURFACE
+			var slot := _aimed_grill_slot()
+			if not slot or slot.flipping:
+				return
+			if not slot.bread and hand=="raw":
+				slot.put(art.roti(stations.grill))
 				_set_hand("")
-			elif ruined:
+			elif slot.ruined and hand=="":
 				lost += 1
-				_clear_grill()
+				slot.clear()
 				_tell("焦饼已丢弃。铁板可以继续使用。")
-			elif bread and hand in ["","plate"]:
-				if minf(heat[0],heat[1])>=READY:
-					_clear_grill()
+			elif slot.bread and hand in ["","plate"]:
+				if slot.cooked(READY):
+					slot.clear()
 					carried_served = false
 					_set_hand("meal" if hand=="plate" else "cooked")
 					_tell("")
 				elif hand=="plate":
 					_tell("饼还没熟")
-			elif bread and hand=="dirty":
+			elif slot.bread and hand=="dirty":
 				_tell("脏盘子不能装餐，先拿到水槽洗干净。")
-			else:
-				_tell("需要生饼")
+			elif slot.bread and hand=="raw":
+				_tell("这个位置已有 roti · 瞄准空位下锅")
 		"stack":
 			if hand=="":
 				if service and not service.take_plate():
@@ -1021,7 +1057,9 @@ func _use() -> void:
 
 func _update_hud() -> void:
 	goal.text = "%s　·　Roti kosong　｜　已上桌 %d" % [art.daylight.clock_text(),delivered]
-	status.text = "%s　·　已用面团 %d　·　报废 %d" % ["锅铲" if spatula.visible else ITEM_NAMES[hand],portions,lost]
+	var slot := _aimed_grill_slot()
+	var using_spatula := spatula.visible or (hand=="" and slot!=null and slot.flipping)
+	status.text = "%s　·　已用面团 %d　·　报废 %d" % ["锅铲" if using_spatula else ITEM_NAMES[hand],portions,lost]
 	if service:
 		goal.text = "%s　·　第 %d 天　·　%s　｜　钱箱 RM %.2f" % [art.daylight.clock_text(),service.day,service.objective(),service.wallet_sen/100.0]
 		status.text = "%s　·　面料碗 %d 份　·　盘叠 %d　·　已用面团 %d　·　报废 %d" % ["锅铲" if spatula.visible else ITEM_NAMES[hand],service.bowl_stock,service.plate_stock,portions,lost]
@@ -1101,22 +1139,13 @@ func _update_hud() -> void:
 			else:
 				action = "E 放下" if hand in ["plate","meal","cooked"] else ""
 		"grill":
-			if not bread:
-				action = "E 下锅" if hand=="raw" else ""
-			elif hand=="plate":
-				action = "E 装盘" if minf(heat[0],heat[1])>=READY else "饼还没熟"
-			elif hand=="dirty":
-				action = "脏盘子不能装餐 · 去水槽洗"
-	if bread:
-		var percent := int(clampf(heat[face]/READY,0,1)*100)
-		var other := int(clampf(heat[1-face]/READY,0,1)*100)
-		status.text += "　｜　铁板：%s" % ("烧焦了 · E 清除" if ruined else "受热面 %d%%　另一面 %d%%" % [percent,other])
-		if not ruined and hand=="" and _tag()=="grill":
-			action = "两面已熟　·　E 直接拿饼" if minf(heat[0],heat[1])>=READY else "翻面"
-		if ruined and _tag()=="grill":
-			action = "E 清除焦饼"
-	meter.visible = bread!=null
-	meter.value = 0 if not bread else clampf(heat[face]/READY*100,0,100)
+			action = _grill_prompt(slot)
+	meter.visible = slot!=null and slot.bread!=null
+	if meter.visible:
+		var percent := int(clampf(slot.heat[slot.face]/READY,0,1)*100)
+		var other := int(clampf(slot.heat[1-slot.face]/READY,0,1)*100)
+		status.text += "　｜　铁板：%s" % ("烧焦了" if slot.ruined else "受热面 %d%%　另一面 %d%%" % [percent,other])
+		meter.value = percent
 	if placing:
 		action = "自由摆放"
 	if network.active:
@@ -1129,6 +1158,25 @@ func _update_hud() -> void:
 	else:
 		var tutorial := _tutorial("placement" if placing else _cooking_action())
 		prompt.text = tutorial if tutorial!="" else action
+
+func _grill_prompt(slot: GrillSlot) -> String:
+	if not slot:
+		return ""
+	if not slot.bread:
+		return "E 下锅" if hand=="raw" else ""
+	if slot.flipping:
+		return "翻面中…"
+	if slot.ruined:
+		return "E 清除焦饼" if hand=="" else "空手按 E 清除焦饼"
+	match hand:
+		"":
+			if slot.cooked(READY):
+				return "两面已熟　·　E 直接拿饼"
+			return "向上划翻面" if gestures else "E 翻面"
+		"plate": return "E 装盘" if slot.cooked(READY) else "饼还没熟"
+		"dirty": return "脏盘子不能装餐 · 去水槽洗"
+		"raw": return "瞄准空位下锅"
+	return ""
 
 # ---- closing count ----
 
@@ -1188,19 +1236,18 @@ func dish_state(d: Node3D) -> Dictionary:
 		"served":d.get_meta("served",false),"eating":d.get_meta("eating",false),"stock":int(d.get_meta("stock",0)),
 		"folds":dough.folds if dough else 0,"remaining":dough.remaining if dough else 0.0}
 
-func capture_state() -> Dictionary:
+func capture_state(live := false) -> Dictionary:
 	var dishes := []
 	for d in get_tree().get_nodes_in_group("dishes"):
 		dishes.append(dish_state(d))
-	# A stroke caught mid-air lands on the face it was turning to.
-	var settled_face := face
-	if flipping and flip_time < FLIP_TURNOVER:
-		settled_face = 1-face
+	var grill := []
+	for slot in grill_slots:
+		grill.append(slot.capture(live))
 	return {"version":SAVE_VERSION,"clock":art.daylight.minutes,
-		"player":{"pos":player.position,"yaw":player.rotation.y,"pitch":cam.rotation.x},
+		"player":{"pos":player.position,"yaw":player.rotation.y,"pitch":cam.rotation.x,"vertical":player.velocity.y},
 		"workers":_workers().map(_worker_state),
 		"next_id":next_dish_id,"portions":portions,"lost":lost,"delivered":delivered,"dishes":dishes,
-		"grill":{"bread":bread!=null,"heat":heat.duplicate(),"face":settled_face,"ruined":ruined},
+		"grill":grill,
 		"sink":dishwash.capture(),
 		"service":service.capture() if service else {}}
 
@@ -1211,16 +1258,14 @@ func apply_shared(state: Dictionary, animate_dt := 0.0) -> void:
 	lost = state.lost
 	delivered = state.delivered
 	sync_dishes(state.dishes)
-	var pan: Dictionary = state.grill
-	if pan.bread and not bread:
-		bread = art.roti(stations.grill)
-		bread.position = GRILL_SURFACE
-	elif not pan.bread and bread:
-		_clear_grill()
-	heat = pan.heat.duplicate()
-	ruined = pan.ruined
-	if bread:
-		_color_bread()
+	# Version 2 saves with a round pan restore their roti in the centre slot.
+	var pans: Array = state.grill if state.grill is Array else [state.grill]
+	for i in range(grill_slots.size()):
+		var slot := grill_slots[i]
+		var pan: Dictionary = pans[i] if i < pans.size() else {}
+		if pan.get("bread",false) and not slot.bread:
+			slot.put(art.roti(stations.grill))
+		slot.apply(pan,READY)
 	if state.has("sink"):
 		dishwash.apply(state.sink)
 	if service and not state.service.is_empty():
@@ -1228,13 +1273,9 @@ func apply_shared(state: Dictionary, animate_dt := 0.0) -> void:
 
 func restore_state(state: Dictionary) -> void:
 	apply_shared(state)
-	face = state.grill.face
-	if bread:
-		bread.position = GRILL_SURFACE
-		bread.rotation = Vector3.ZERO
-		_color_bread()
 	player.position = state.player.pos
 	player.rotation.y = state.player.yaw
+	player.velocity = Vector3(0.0,state.player.get("vertical",0.0),0.0)
 	cam.rotation.x = state.player.pitch
 	var mine: Dictionary = state.workers[0]
 	actor = local_worker

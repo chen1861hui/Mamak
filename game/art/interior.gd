@@ -23,7 +23,6 @@ const CALENDAR := preload("res://art/props/wall_calendar.glb")
 const TABLEWARE := preload("res://art/props/kopitiam_tableware.glb")
 const OIL_BAND := preload("res://art/props/oil_band.glb")
 const GHEE_BAND := preload("res://art/props/ghee_band.glb")
-const GHEE_MUG := preload("res://art/props/ghee_mug.glb")
 const NAPKIN := preload("res://art/props/napkin_holder.glb")
 const BASKET := preload("res://art/props/prep_basket.glb")
 const TRAYS := preload("res://art/props/prep_trays.glb")
@@ -166,7 +165,6 @@ static func dining(table: StaticBody3D, number: int, size: Vector3) -> void:
 static func bench_dressing(art, body: Node3D, kind: String) -> void:
 	if kind == "grill":
 		mount(body, PANELS.instantiate(), Vector3(0, -0.025, -0.511), PI)
-		mount(body, GHEE_MUG.instantiate(), Vector3(-0.78, 0.446, 0.30), 0.45)
 		# Stainless vertical corner angle trims soften the griddle cabinet edges.
 		for sx in [-1.0, 1.0]:
 			for sz in [-1.0, 1.0]:

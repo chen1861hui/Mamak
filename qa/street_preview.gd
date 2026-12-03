@@ -7,6 +7,7 @@ extends SceneTree
 
 const TARGET_SIZE := Vector2i(1664, 936)
 const Layout = preload("res://layout_v3.gd")
+const Stage = preload("res://diner.gd").Stage
 
 var shop
 var cam: Camera3D
@@ -50,22 +51,21 @@ func _capture(filename: String) -> void:
 		failed = true
 
 
-func _place_demo_roti_and_ticket() -> void:
-	# Place a browned roti on the griddle and show a real paper order ticket on the PESANAN clip
-	# so dusk & night interior readability of both the roti crust and ticket text is verified directly.
-	var grill: Node3D = shop.stations.grill
-	var bread: Node3D = shop.art.roti(grill)
-	bread.position = Vector3(0.0, 0.506, 0.06)
-	var shader_mat := bread.get_child(0).material_override as ShaderMaterial
-	if shader_mat != null:
-		shader_mat.set_shader_parameter("toast", 0.85)
-		shader_mat.set_shader_parameter("char_amount", 0.08)
-	if shop.service and shop.service.ticket:
-		var t: Node3D = shop.service.ticket
-		t.get_node("Paper").visible = true
-		var ink: Label3D = t.get_node("Ink")
-		ink.visible = true
-		ink.text = "#01  01桌  kosong\n#02  04桌  kosong"
+func _place_demo_roti_and_tickets() -> void:
+	var browning := [3.7,1.9,0.3]
+	for i in range(shop.grill_slots.size()):
+		var slot = shop.grill_slots[i]
+		slot.clear()
+		slot.put(shop.art.roti(shop.stations.grill))
+		slot.heat[1] = browning[i]
+		slot.color_bread(shop.READY)
+	var service = shop.service
+	for number in [1,4,6]:
+		service._spawn()
+		var guest = service.guests.back()
+		guest.table = number
+		guest.stage = Stage.CARRY_NOTE
+	service.read_ticket()
 
 
 func _run() -> void:
@@ -87,7 +87,7 @@ func _run() -> void:
 		await physics_frame
 	shop.canvas.hide()
 	shop.set_physics_process(false)
-	_place_demo_roti_and_ticket()
+	_place_demo_roti_and_tickets()
 
 	cam = Camera3D.new()
 	cam.near = 0.08
@@ -122,8 +122,8 @@ func _run() -> void:
 	await _capture("side-street.png")
 
 	# 5. Interior griddle + paper order ticket view at dusk (~19:00) & night (~21:30) + inside FPS
-	var griddle_pos := Vector3(-0.35, 1.48, -1.18)
-	var griddle_target := Vector3(-0.22, 1.02, 0.25)
+	var griddle_pos := Vector3(-0.16, 1.61, -1.50)
+	var griddle_target := Vector3(0.0, 1.22, 0.10)
 	daylight.set_minutes(19.0 * 60.0)
 	_aim(griddle_pos, griddle_target, 56.0)
 	var inside_ms := await _measure_frame_ms(30)
@@ -133,6 +133,8 @@ func _run() -> void:
 	daylight.set_minutes(21.5 * 60.0)
 	_aim(griddle_pos, griddle_target, 56.0)
 	await _capture("interior-griddle-night.png")
+	_aim(Vector3(0.12, 1.61, 1.86),Vector3(0.0, 1.30, 0.42),56.0)
+	await _capture("interior-order-rail-night.png")
 
 	# 6. Interior BAYAR cashier view at dusk (~19:00) & night (~21:30)
 	var cashier_pos := Vector3(-5.30, 1.52, 4.75)

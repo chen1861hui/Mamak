@@ -26,13 +26,28 @@ func advance(dt: float) -> void:
 		remaining = maxf(0.0, remaining - dt)
 		pose()
 
-func pose(preview := 0.0) -> void:
+func pose() -> void:
 	var t := 1.0 - remaining / STROKE_TIME
-	var push := sin(PI * t)
+	var push := smoothstep(0.0,0.34,t) * (1.0-smoothstep(0.34,0.83,t))
+	var fold := smoothstep(0.34,0.69,t) * (1.0-smoothstep(0.69,1.0,t))
+	_knead_pose(push,fold,0.0)
+
+func preview_knead(push: float, fold: float, yaw: float) -> void:
+	_knead_pose(push,fold,yaw)
+
+func _knead_pose(push: float, fold: float, yaw: float) -> void:
 	var formed := (float(folds) - remaining / STROKE_TIME) / FOLDS
 	material_override.set_shader_parameter("formed", formed)
-	material_override.set_shader_parameter("fold", sin(PI * smoothstep(0.42, 1.0, t)))
-	push = maxf(preview, push)
+	material_override.set_shader_parameter("fold", fold)
 	var tall := lerpf(0.095, 0.16, formed)
-	scale = Vector3(0.30 - formed*0.08 + push*0.055, tall*(1.0-0.45*push), 0.27 - formed*0.05 + push*0.13)
-	position = Vector3(0,scale.y*0.42,-push*0.075)
+	scale = Vector3(0.30 - formed*0.08 + push*0.055, tall*(1.0-0.45*push+0.15*fold), 0.27 - formed*0.05 + push*0.13-fold*0.035)
+	var facing := Basis(Vector3.UP,yaw)
+	rotation = Vector3(fold*0.19,yaw,0.0)
+	position = facing * Vector3(0,scale.y*0.42,-push*0.075+fold*0.042)
+
+func preview_stretch(pull: float, yaw: float) -> void:
+	var amount := absf(pull)
+	material_override.set_shader_parameter("fold", 0.0)
+	scale = Vector3(0.22+0.26*amount,0.16-0.113*amount,0.22+0.08*amount)
+	rotation = Vector3(0.0,yaw,0.0)
+	position = Basis(Vector3.UP,yaw) * Vector3(0.10*pull,scale.y*0.42,0.0)

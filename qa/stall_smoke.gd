@@ -20,6 +20,13 @@ func use_key(code):
 	scene._input(ev)
 	await physics_frame
 	await physics_frame
+func hold_key(code: Key, pressed: bool):
+	var ev := InputEventKey.new()
+	ev.keycode = code
+	ev.physical_keycode = code
+	ev.pressed = pressed
+	Input.parse_input_event(ev)
+	Input.flush_buffered_events()
 func swipe(points: Array):
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
@@ -64,7 +71,9 @@ func stock_up():
 func exercise():
 	scene = load("res://stall.tscn").instantiate()
 	scene.tips_file = OS.get_environment("MAMAK_QA_TIPS")
+	scene.controls_file = ""
 	root.add_child(scene)
+	var centre = scene.grill_slots[0]
 	await process_frame
 	scene.gestures = true
 	var order_run := "--order" in OS.get_cmdline_user_args()
@@ -100,7 +109,7 @@ func exercise():
 		scene.player.position = Vector3(-0.8,0.87,-1.25)
 		await aim(scene.service.ticket.global_position)
 		await use_key(KEY_E)
-		check(guest().stage==Stage.COOKING and scene.service.ticket.get_node("Paper").visible,"order clipped beside grill")
+		check(guest().stage==Stage.COOKING and scene.service.ticket_cards[0].visible,"order clipped beside grill")
 	scene.player.position = Vector3(1.75,0.87,-1.55)
 	await aim(Vector3(2.1,1,-0.13))
 	check(scene._tag()=="counter","empty work surface")
@@ -124,6 +133,21 @@ func exercise():
 	await use_key(KEY_E)
 	await swipe([Vector2(0,-60)])
 	check(scene.prep_ball.folds==0 and scene.portions==1,"gesture setting rejects E and incomplete kneading strokes")
+	var neutral: Vector3 = scene.prep_ball.position
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	var move := InputEventMouseMotion.new()
+	scene._input(click)
+	move.relative = Vector2(0,-42)
+	scene._input(move)
+	var pushed: Vector3 = scene.prep_ball.position
+	var squashed: float = scene.prep_ball.scale.y
+	move.relative = Vector2(0,36)
+	scene._input(move)
+	var folded: Vector3 = scene.prep_ball.position
+	check((folded-pushed).dot(scene.cam.global_basis.z)>0.0 and scene.prep_ball.scale.y>squashed and not pushed.is_equal_approx(neutral),"knead preview pushes away then folds back before release")
+	scene._end_drag()
 	for stroke in range(scene.PrepDough.FOLDS):
 		await swipe([Vector2(0,-60),Vector2(0,45)])
 		check(scene.prep_ball.folds==stroke+1,"push and fold advances once")
@@ -146,8 +170,10 @@ func exercise():
 	press.pressed = true
 	scene._input(press)
 	var motion := InputEventMouseMotion.new()
+	var unstretched: Vector3 = scene.prep_ball.scale
 	motion.relative = Vector2(80,0)
 	scene._input(motion)
+	check(scene.prep_ball.scale.x>unstretched.x and scene.prep_ball.scale.y<unstretched.y and scene.hand=="","stretch widens and thins before release")
 	press.pressed = false
 	scene._input(press)
 	await physics_frame
@@ -163,11 +189,11 @@ func exercise():
 	scene.player.position = Vector3(0,0.87,-1.5)
 	await aim(Vector3(0,1,-0.1))
 	await use_key(KEY_E)
-	check(is_instance_valid(scene.bread),"raw roti placed on grill")
+	check(is_instance_valid(centre.bread),"raw roti placed on grill")
 	check(scene.spatula.visible,"spatula at ready beside grill")
 	for i in range(250): await physics_frame
 	await use_key(KEY_E)
-	check(not scene.flipping,"E cannot flip in gesture mode")
+	check(not centre.flipping,"E cannot flip in gesture mode")
 	press.pressed = true
 	scene._input(press)
 	motion.relative = Vector2(0,-80)
@@ -176,16 +202,16 @@ func exercise():
 	scene._input(press)
 	await physics_frame
 	await physics_frame
-	check(scene.flipping,"vertical swipe starts spatula stroke")
+	check(centre.flipping,"vertical swipe starts spatula stroke")
 	await use_key(KEY_E)
 	for i in range(12): await physics_frame
-	check(scene.bread.position.y > scene.GRILL_SURFACE.y,"spatula lifts bread off griddle")
+	check(centre.bread.position.y > centre.surface.y,"spatula lifts bread off griddle")
 	if "--capture" in OS.get_cmdline_user_args():
 		for i in range(5): await physics_frame
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_jpg(OS.get_environment("MAMAK_FLIP_PREVIEW"))
 	for i in range(28): await physics_frame
-	check(not scene.flipping and scene.face==1,"one stroke turns once despite repeated input")
+	check(not centre.flipping and centre.face==1,"one stroke turns once despite repeated input")
 	for i in range(250): await physics_frame
 	if "--capture" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
@@ -207,7 +233,7 @@ func exercise():
 		scene.set_physics_process(true)
 	if "--bare" in OS.get_cmdline_user_args() or "--plate-later" in OS.get_cmdline_user_args():
 		await use_key(KEY_E)
-		check(scene.hand=="cooked" and scene.bread==null and scene.carry_model.get_child_count()==1,"picked cooked roti without plate")
+		check(scene.hand=="cooked" and centre.bread==null and scene.carry_model.get_child_count()==1,"picked cooked roti without plate")
 		if "--bare" in OS.get_cmdline_user_args():
 			await finish_order(true)
 			quit(int(failed))
@@ -268,22 +294,116 @@ func exercise():
 	scene.player.position = Vector3(0,0.87,-1.55)
 	await aim(Vector3(0,1,-0.1))
 	await use_key(KEY_E)
+	var other = scene.grill_slots[1]
+	var other_point: Vector3 = scene.grill_point(1)
+	scene._set_hand("raw")
+	await aim(other_point)
 	await use_key(KEY_E)
-	check(scene.flipping,"E starts same spatula stroke")
+	check(centre.bread!=null and other.bread!=null and centre.heat[0]>other.heat[0] and other.heat[0]>0.0,"two griddle spots heat independently")
+	other.heat[0] = 2.0
+	await aim(other_point)
+	check(scene.meter.visible and scene.meter.value>=50.0 and scene.meter.value<60.0,"heat meter follows the aimed roti")
+	await aim(scene.grill_point(2))
+	check(not scene.meter.visible,"heat meter hides over an empty spot")
+	await aim(scene.grill_point(0))
+	await use_key(KEY_E)
+	check(centre.flipping and not other.flipping and other.face==0,"E flips the aimed roti only")
 	scene._pause(true)
-	var frozen = scene.flip_time
+	var frozen = centre.flip_time
 	for i in range(4): await physics_frame
-	check(scene.flip_time==frozen,"pausing freezes stroke")
+	check(centre.flip_time==frozen,"pausing freezes stroke")
 	scene._pause(false)
 	for i in range(42): await physics_frame
-	check(scene.face==1 and not scene.flipping,"E completes spatula stroke after resume")
-	scene.heat[scene.face] = 10.99
+	check(centre.face==1 and not centre.flipping and other.face==0 and other.heat[1]==0.0,"flip completes without turning or heating the other roti's upper side")
+	centre.heat[centre.face] = 10.99
 	await physics_frame
 	await physics_frame
-	check(scene.ruined,"overcooking burns meal")
+	check(centre.ruined and not other.ruined,"overcooking burns only one roti")
 	await use_key(KEY_E)
-	check(scene.lost==1 and scene.bread==null and scene.portions==2,"burned portion discarded")
+	check(scene.lost==1 and centre.bread==null and other.bread!=null and scene.portions==2,"burned portion discarded while the other keeps cooking")
+	await movement_checks()
 	quit(int(failed))
+
+func walk_distance(sprint: bool, crate: bool) -> float:
+	scene.player.position = Vector3(7.50,0.87,-4.50)
+	scene.player.rotation.y = 0.0
+	scene._set_hand("crate" if crate else "",0,4)
+	for i in range(4): await physics_frame
+	var start: Vector3 = scene.player.position
+	hold_key(KEY_SHIFT,sprint)
+	hold_key(KEY_W,true)
+	for i in range(12): await physics_frame
+	hold_key(KEY_W,false)
+	hold_key(KEY_SHIFT,false)
+	return start.z-scene.player.position.z
+
+func jump_toward(start: Vector3, target_yaw: float, move: bool) -> Vector2:
+	scene.player.position = start
+	scene.player.rotation.y = target_yaw
+	for i in range(4): await physics_frame
+	var peak: float = scene.player.position.y
+	hold_key(KEY_W,move)
+	hold_key(KEY_SPACE,true)
+	for i in range(36):
+		await physics_frame
+		peak = maxf(peak,scene.player.position.y)
+		if i==6:
+			hold_key(KEY_SPACE,false)
+			hold_key(KEY_SPACE,true)
+	hold_key(KEY_SPACE,false)
+	hold_key(KEY_W,false)
+	return Vector2(peak,scene.player.position.y)
+
+func movement_checks() -> void:
+	var walk := await walk_distance(false,false)
+	check(scene.bob_offset.length()>0.001,"view bobs during walking")
+	var run := await walk_distance(true,false)
+	check(walk>0.4 and is_equal_approx(snappedf(run/walk,0.01),1.60),"Shift sprints at 1.6 times walk speed")
+	var carry := await walk_distance(false,true)
+	var carry_shift := await walk_distance(true,true)
+	check(carry>0.3 and is_equal_approx(carry,carry_shift),"carrying a crate blocks sprint")
+	scene._set_hand("")
+	for i in range(45): await physics_frame
+	check(scene.bob_offset.length()<0.0001 and absf(scene.cam.rotation.z)<0.0001,"camera bob and roll settle after stopping")
+	scene._set_hand("mix")
+	scene._set_place(true)
+	hold_key(KEY_W,true)
+	for i in range(10): await physics_frame
+	check(scene.bob_offset==Vector2.ZERO and scene.cam.rotation.z==0.0,"free placement holds the camera steady while walking")
+	scene._set_hand("")
+	scene.drag_action = "stretch"
+	for i in range(10): await physics_frame
+	check(scene.bob_offset==Vector2.ZERO and scene.cam.rotation.z==0.0,"a held gesture suppresses bob and roll")
+	hold_key(KEY_W,false)
+	scene._end_drag()
+	var jump := await jump_toward(Vector3(7.50,0.87,-4.50),0.0,false)
+	check(jump.x>1.16 and jump.x<1.35 and jump.y<0.88 and scene.player.is_on_floor(),"Space jumps once and returns to the floor")
+	var view: Transform3D = scene.avatar_view()
+	view.origin.y += jump.x-jump.y
+	check(scene.network._valid_pose(view),"network accepts a camera at jump height")
+	jump = await jump_toward(Vector3(0,0.87,8.24),PI,true)
+	check(jump.x>1.16 and scene.player.position.z>8.5 and scene.player.position.z<=Layout.PLAYER_Z_MAX and scene.player.get_slide_collision_count()>0,"jump collides with the invisible main kerb wall")
+	jump = await jump_toward(Vector3(0.6,0.87,-1.20),PI,true)
+	check(jump.x>1.16 and scene.player.position.z< -0.72,"jump cannot cross the griddle counter")
+	var table: Dictionary = Layout.TABLES[2]
+	jump = await jump_toward(table.stand,PI,true)
+	check(jump.x>1.16 and scene.player.position.z<1.72,"jump cannot cross a dining table")
+	scene._pause(true)
+	await use_key(KEY_SPACE)
+	scene._pause(false)
+	await physics_frame
+	check(scene.player.is_on_floor() and not scene.jump_requested,"paused Space does not queue a jump")
+	var config_path := OS.get_temp_dir().path_join("mamak-controls-%d.cfg" % OS.get_process_id())
+	scene.controls_file = config_path
+	scene.bob_toggle.button_pressed = false
+	await walk_distance(false,false)
+	check(not scene.view_bob and scene.bob_offset==Vector2.ZERO,"view bob can be disabled in settings")
+	var reopened = load("res://stall.tscn").instantiate()
+	reopened.controls_file = config_path
+	root.add_child(reopened)
+	check(not reopened.view_bob and not reopened.bob_toggle.button_pressed,"view bob setting survives reopening")
+	reopened.queue_free()
+	DirAccess.remove_absolute(config_path)
 
 func finish_order(bare := false):
 	var t2: Dictionary = Layout.TABLES[2]

@@ -58,6 +58,8 @@ func run():
 		await patience_checks()
 	elif "--layout" in OS.get_cmdline_user_args():
 		await corner_layout_checks()
+	elif "--griddle" in OS.get_cmdline_user_args():
+		await griddle_and_ticket_checks()
 	else:
 		await full_days()
 	finish()
@@ -77,7 +79,9 @@ func checkpoint_reached(name: String) -> bool:
 				if dough.folds == 1 and dough.remaining <= 0.0:
 					return true
 			return false
-		"one_side": return shop.bread != null and not shop.flipping and shop.face == 1 and shop.heat[0] >= shop.READY and shop.heat[1] > 0.8 and shop.heat[1] < 2.6
+		"one_side":
+			var slot = shop.grill_slots[0]
+			return slot.bread != null and not slot.flipping and slot.face == 1 and slot.heat[0] >= shop.READY and slot.heat[1] > 0.8 and slot.heat[1] < 2.6
 		"await_pay": return s._paying_guest() != null and s.paid_today == 0
 		"paid": return not bot.guests_in([Stage.LEAVING]).is_empty() and s.paid_today == 1
 		"sink_half": return shop.dishwash.has_plate and shop.dishwash.scrubs == 1 and shop.dishwash.remaining <= 0.0
@@ -142,6 +146,104 @@ func compare_dishes(expected: Array, label: String) -> void:
 		var ok: bool = n != null and n.item == e.item and near(n.pos,e.pos) and near(n.yaw,e.yaw) and n.folds == e.folds and near(n.remaining,e.remaining,0.02) and n.stock == e.stock and n.served == e.served and n.eating == e.eating
 		check(ok,"%s: item #%d %s at %s" % [label,e.id,e.item,e.pos])
 
+func check_griddle(expected: Array) -> void:
+	check(expected.size()==shop.grill_slots.size(),"every griddle spot stored in the save")
+	for i in range(shop.grill_slots.size()):
+		var slot = shop.grill_slots[i]
+		var pan: Dictionary = expected[i]
+		check(near(slot.heat[0],pan.heat[0]) and near(slot.heat[1],pan.heat[1]) and slot.face==pan.face and slot.ruined==pan.ruined and (slot.bread!=null)==pan.bread,"griddle spot %d restores both sides, face and burn state" % (i+1))
+
+func visible_tickets() -> Array:
+	return shop.service.ticket_cards.filter(func(card): return card.visible).map(func(card): return card.get_node("Ink").text)
+
+func griddle_and_ticket_checks() -> void:
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	var s = shop.service
+	for number in [1,2,3,4]:
+		s._spawn()
+		var g = s.guests.back()
+		g.table = number
+		g.position = Layout.TABLES[number].seat
+		g.stage = Stage.GREETING
+		g.settle(Layout.TABLES[number].seat_yaw)
+	# Clip #2 first to verify the rail follows clip order, and add a fourth paper.
+	for number in [2,1,3,4]:
+		var g = s.guests[number-1]
+		s.take_order(g)
+		s.take_order(g)
+		await bot.stand(Vector3(0,0.87,-1.50),s.ticket.global_position)
+		await bot.press()
+	var words := visible_tickets()
+	check(words.size()==4 and words[0].begins_with("#002  T02") and words[1].begins_with("#001  T01") and words[2].begins_with("#003  T03") and words[3].begins_with("#004  T04"),"four separate papers appear in the order they were clipped")
+	shop.art.daylight.set_minutes(21*60)
+	await bot.stand(Vector3(0,0.87,1.35),s.ticket.global_position)
+	var card: Node3D = s.ticket_cards[0]
+	var front_ink: Label3D = card.get_node("Ink")
+	var back_ink: Label3D = card.get_node("BackInk")
+	check(shop._tag()=="ticket" and front_ink.text==back_ink.text and front_ink.basis.z.dot(back_ink.basis.z)<-0.99 and not front_ink.shaded and not back_ink.shaded,"night tickets have legible two-sided ink and can be read from the pass")
+	for index in [0,1]:
+		shop._set_hand("raw")
+		await bot.stand_at_grill(index)
+		await bot.press()
+	var a = shop.grill_slots[0]
+	var b = shop.grill_slots[1]
+	check(a.bread!=null and b.bread!=null and a.heat[0]>b.heat[0],"two raw roti cook independently in one business shift")
+	a.heat = [4.1,0.3]
+	b.heat = [1.1,2.0]
+	b.face = 1
+	# Run the host's ray-checked action path for two friend stations in the same tick.
+	for index in [0,1]:
+		var w = shop.network.stations[index*2]
+		w.peer = 101+index
+		var point: Vector3 = shop.grill_point(index)
+		var eye := Vector3(point.x,1.57,-1.45)
+		var view := Transform3D(Basis.looking_at(point-eye),eye)
+		shop.network._apply_action({"station":w.station,"action":"flip","view":view,"tag":"grill","id":0,"grill_slot":index,"hand":"","free":false,"yaw":0.0})
+		w.peer = 0
+	check(a.flipping and b.flipping and a.tool.visible and b.tool.visible,"stations 2 and 4 can flip separate roti simultaneously")
+	await bot.frames(15)
+	var snapshot: Dictionary = shop.network._snapshot()
+	check(snapshot.grill[0].has("stroke") and snapshot.grill[1].has("stroke"),"network snapshot carries both live flip poses")
+	shop.save_business()
+	var saved: Dictionary = shop.read_save()
+	check(saved.grill[0].face==1 and saved.grill[1].face==0,"save settles both in-flight roti onto their turned faces")
+	shop.queue_free()
+	await process_frame
+	await load_shop()
+	shop.start.pressed.emit()
+	check_griddle(saved.grill)
+	check(visible_tickets()==words,"all papers and their clip order survive save and resume")
+	shop.apply_shared(snapshot,0.075)
+	a = shop.grill_slots[0]
+	b = shop.grill_slots[1]
+	check(a.flipping and b.flipping and a.bread.transform==snapshot.grill[0].stroke.bread and b.tool.global_transform.is_equal_approx(snapshot.grill[1].stroke.tool),"shared state restores independent live bread and tool transforms")
+	shop.restore_state(saved)
+	var old_save := saved.duplicate(true)
+	old_save.grill = saved.grill[0]
+	old_save.service.erase("clipped_orders")
+	shop.restore_state(old_save)
+	check(a.bread!=null and b.bread==null and visible_tickets().size()==4,"old round-pan save restores to the centre and reconstructs its tickets")
+	shop.restore_state(saved)
+	s = shop.service
+	var served_table: Dictionary = Layout.TABLES[1]
+	shop._set_hand("meal")
+	await bot.stand(served_table.stand,served_table.aim)
+	await bot.press()
+	check(visible_tickets()==[words[0],words[2],words[3]],"serving removes only that guest's paper")
+	s._walk_out(s.guests[1])
+	await bot.frames(2)
+	check(visible_tickets()==[words[2],words[3]],"walk-out removes only that guest's paper")
+	var landing: Transform3D = shop.avatar_view()
+	shop.network._avatar(4,landing,"",0,0.075)
+	var running := landing.translated(Vector3(shop.SPRINT_SPEED*0.075,0.35,0.0))
+	shop.network._avatar(4,running,"",0,0.075)
+	var avatar = shop.network.avatars[4]
+	check(avatar.player.speed_scale>1.5 and avatar.position.y>0.33,"friend avatar shows sprint cadence and jump height from pose updates")
+	s.closed = true
+	await bot.press(KEY_SPACE)
+	check(shop.player.is_on_floor() and not shop.jump_requested,"summary ignores Space")
+
 func resume_from(name: String):
 	var expected = str_to_var(FileAccess.get_file_as_string(qa_dir.path_join("expect-%s.txt" % name)))
 	var crash := "--crash" in OS.get_cmdline_user_args()
@@ -159,7 +261,7 @@ func resume_from(name: String):
 	check(shop.local_worker.hand == expected.workers[0].hand and shop.local_worker.stock == expected.workers[0].stock,"hand restored (%s)" % expected.workers[0].hand)
 	if not crash:
 		compare_dishes(expected.dishes,name)
-		check(near(shop.heat[0],expected.grill.heat[0]) and near(shop.heat[1],expected.grill.heat[1]) and shop.face == expected.grill.face and (shop.bread != null) == expected.grill.bread,"griddle sides and face restored")
+		check_griddle(expected.grill)
 		if expected.has("sink"):
 			check(shop.dishwash.has_plate == expected.sink.has_plate and shop.dishwash.scrubs == int(expected.sink.scrubs),"sink plate and scrubs restored (%s, %d)" % [shop.dishwash.has_plate, shop.dishwash.scrubs])
 		check(s.delivery.state == e_service.delivery.state and near(s.delivery.t,e_service.delivery.t),"delivery truck phase restored")
@@ -179,9 +281,10 @@ func resume_from(name: String):
 			await bot.press()
 			check(shop.find_dish(id) and shop.find_dish(id).get_node("Item/Dough").folds == 2,"same dough continues from fold 1 to 2")
 		"one_side":
-			var before: float = shop.heat[1]
+			var slot = shop.grill_slots[0]
+			var before: float = slot.heat[1]
 			await bot.frames(30)
-			check(shop.heat[1] > before and shop.heat[0] >= shop.READY and shop.face == 1,"second side keeps browning, first side stays done")
+			check(slot.heat[1] > before and slot.heat[0] >= shop.READY and slot.face == 1,"second side keeps browning, first side stays done")
 		"await_pay":
 			var g = s._paying_guest()
 			check(g != null,"diner still waiting at BAYAR")
@@ -390,13 +493,13 @@ func plates_and_washing():
 	await bot.press()
 	check(shop.hand == "dirty" and shop.notice.contains("脏盘"),"dirty plate refused for plating cooked roti on counter")
 	# Also verify dirty plate cannot plate roti directly off the griddle.
-	shop.bread = shop.art.roti(shop.stations.grill)
-	shop.bread.position = shop.GRILL_SURFACE
-	shop.heat = [shop.READY, shop.READY]
-	await bot.stand(Vector3(0,0.87,-1.5),Vector3(0,1,-0.1))
+	var slot = shop.grill_slots[0]
+	slot.put(shop.art.roti(shop.stations.grill))
+	slot.heat = [shop.READY, shop.READY]
+	await bot.stand_at_grill(0)
 	await bot.press()
-	check(shop.hand == "dirty" and shop.bread != null and shop.notice.contains("脏盘"),"dirty plate refused for plating off griddle")
-	shop._clear_grill()
+	check(shop.hand == "dirty" and slot.bread != null and shop.notice.contains("脏盘"),"dirty plate refused for plating off griddle")
+	slot.clear()
 	# Set dirty plate down on worktop and pick it back up.
 	var worktop_spot := Vector3(-1.90,1.0,0.28)
 	await bot.stand(Vector3(-1.90,0.87,-1.55),worktop_spot)
@@ -485,7 +588,7 @@ func patience_checks():
 		return live != null and live.stage == Stage.COOKING,2000)
 	var live_g = s.guest_by_uid(watched_uid)
 	var watched_num: int = live_g.number if live_g else 0
-	check(live_g != null and live_g.patience_limit == s.PATIENCE_FOOD and s.ticket.get_node("Paper").visible,"clipped order switches to %ds food patience and shows ticket" % int(s.PATIENCE_FOOD))
+	check(live_g != null and live_g.patience_limit == s.PATIENCE_FOOD and s.ticket_cards[0].visible,"clipped order switches to %ds food patience and shows ticket" % int(s.PATIENCE_FOOD))
 	# Flip TUTUP while waiting so no second diner steals the table or overwrites the walk-out notice.
 	await bot.stand(bot.SIGN_STAND,s.sign_board.global_position)
 	if s.open:
@@ -508,7 +611,7 @@ func patience_checks():
 	var after_g = s.guest_by_uid(watched_uid)
 	check(s.walked_out >= 1 and (after_g == null or after_g.stage == Stage.LEAVING),"guest walks out when food patience expires")
 	check(s.table_free(watched_table),"walked-out guest frees table %d" % watched_table)
-	check(not s.ticket.get_node("Ink").text.contains("#%03d" % watched_num),"walked-out guest ticket removed from clip")
+	check(not visible_tickets().any(func(wording): return wording.contains("#%03d" % watched_num)),"walked-out guest ticket removed from clip")
 	check(s.wallet_sen == box_before and s.revenue_sen == rev_before,"walk-out changes no money")
 	check(shop.notice.contains("等太久"),"walk-out announces short notice to everyone")
 	# Serving a roti to the vacated table must be refused with a clear message.

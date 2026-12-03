@@ -136,23 +136,20 @@ func build(stall: Node3D) -> Dictionary:
 			rim.rotation.z = PI/2
 	var g: Node3D = stations.grill
 	var iron := worktop(Vector2(0.5,0),0.48,0.35,0.92)
-	disc(g,Vector3(0,0.465,0.06),0.445,0.037,dark)
-	disc(g,Vector3(0,0.487,0.06),0.465,0.029,iron)
-	var lip := TorusMesh.new()
-	lip.inner_radius = 0.454
-	lip.outer_radius = 0.467
-	var rolled := part(g,lip,Vector3(0,0.500,0.06),material("51483b",0.63,0.36))
-	rolled.scale.y = 0.68
+	box(g,Vector3(0,0.466,0),Vector3(2.04,0.048,1.14),dark)
+	box(g,Vector3(0,0.488,0),Vector3(2.02,0.024,1.12),iron)
+	var lip := material("51483b",0.63,0.36)
+	for side in [-1,1]:
+		box(g,Vector3(side*1.006,0.505,0),Vector3(0.019,0.020,1.12),lip)
+	box(g,Vector3(0,0.505,-0.552),Vector3(2.02,0.020,0.018),lip)
 	for n in range(12):
 		box(g,Vector3(-0.30+n*0.054,0.30,0.506),Vector3(0.032,0.083,0.005),dark)
 	Interior.mount(g, Interior.SPLASHBACK.instantiate(), Vector3(0,0.54,-0.53))
-	for x in [-0.72,0.72]:
+	for x in [-0.72,0.0,0.72]:
 		var bezel := disc(g,Vector3(x,0.32,0.51),0.061,0.025,steel)
 		bezel.rotation.x=PI/2
 		disc(bezel,Vector3(0,0.026,0),0.046,0.034,dark)
 		box(bezel,Vector3(0,0.046,0.018),Vector3(0.006,0.004,0.025),cream)
-	Interior.mount(g,Interior.TOWEL.instantiate(),Vector3(-0.73,0.446,-0.23),-0.13)
-	_condiment_pot(g,Vector3(0.72,0.446,-0.23),steel)
 	var prep: Node3D = stations.prep
 	var bowl := surface(prep,Vector3(-0.55,0.58,-0.26),Vector3(0.43,0.17,0.43),"bowl")
 	bowl.add_to_group("counter_props")
@@ -291,19 +288,6 @@ func plate(parent: Node3D) -> Node3D:
 	var glaze_material := material("ffffff",0.15,0.25)
 	glaze_material.vertex_color_use_as_albedo = true
 	return part(parent,plate_mesh,Vector3.ZERO,glaze_material)
-
-func _condiment_pot(parent: Node3D, base: Vector3, steel: Material) -> void:
-	var pot := Node3D.new()
-	parent.add_child(pot)
-	pot.position = base
-	disc(pot,Vector3(0,0.077,0),0.118,0.154,steel,0.131)
-	disc(pot,Vector3(0,0.156,0),0.125,0.003,material("945820",0,0.26))
-	var rim := TorusMesh.new()
-	rim.inner_radius = 0.123
-	rim.outer_radius = 0.134
-	part(pot,rim,Vector3(0,0.158,0),steel)
-	var ladle := disc(pot,Vector3(-0.064,0.207,0.015),0.006,0.21,steel)
-	ladle.rotation.z = 0.56
 
 func crate(parent: Node3D) -> Node3D:
 	# A taped cardboard carton of portioned roti dough; origin at its base.

@@ -52,6 +52,8 @@ $dir = Join-Path $work "patience"; New-Item -ItemType Directory -Force $dir | Ou
 Run-Case "patience & walk-out" "business_smoke.gd" @("--patience") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
 $dir = Join-Path $work "layout"; New-Item -ItemType Directory -Force $dir | Out-Null
 Run-Case "corner layout & routes" "business_smoke.gd" @("--layout") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
+$dir = Join-Path $work "griddle"; New-Item -ItemType Directory -Force $dir | Out-Null
+Run-Case "griddle slots & order rail" "business_smoke.gd" @("--griddle") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
 $matrix = @("knead","one_side","await_pay","paid","transit","unloading","apron","stocked","sink_half","patience_low") | ForEach-Object { @{cp=$_; crash=$false} }
 $matrix += @("knead","one_side","await_pay","paid","transit","sink_half","patience_low") | ForEach-Object { @{cp=$_; crash=$true} }
 foreach ($m in $matrix) {

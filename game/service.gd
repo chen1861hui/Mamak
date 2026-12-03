@@ -52,6 +52,8 @@ var summary := {}
 var guests: Array = []
 var delivery := Delivery.new()
 var ticket: StaticBody3D
+var ticket_cards: Array[Node3D] = []
+var clipped_orders: Array = []
 var till: StaticBody3D
 var sign_board: StaticBody3D
 var computer: StaticBody3D
@@ -99,19 +101,43 @@ func build(owner_shop, shop_art, grill: Node3D) -> void:
 		for col in range(8):
 			var key_tint: Material = green if col == 7 else steel
 			art.box(keypad,Vector3(-0.145+col*0.041,0.021,-0.046+row*0.043),Vector3(0.032,0.012,0.029),key_tint)
-	ticket = art.surface(grill,Vector3(0.83,0.77,-0.46),Vector3(0.28,0.26,0.040),"ticket")
-	art.box(ticket,Vector3(0,-0.22,-0.03),Vector3(0.030,0.25,0.025),steel)
-	art.box(ticket,Vector3(0,-0.04,-0.02),Vector3(0.28,0.35,0.025),green)
-	art.box(ticket,Vector3.ZERO,Vector3(0.25,0.24,0.015),art.material("f5ead1")).name = "Paper"
-	var clamp_bar = art.disc(ticket,Vector3(0,0.112,0.013),0.012,0.143,steel)
-	clamp_bar.rotation.z = PI/2
-	for x in [-0.055,0.055]:
-		art.box(ticket,Vector3(x,0.115,0.019),Vector3(0.009,0.035,0.009),steel)
-	art.sign_text(ticket,Vector3(0,0.018,0.014),"",0.00040,Color("332e28")).name = "Ink"
-	art.sign_text(ticket,Vector3(0,-0.166,0.004),"PESANAN",0.00045,Color("f5ead1"))
+	_build_ticket_rail(grill,steel,green)
 	_build_sign(steel)
 	_build_computer(steel)
 	refresh()
+
+func _build_ticket_rail(grill: Node3D, steel: Material, green: Material) -> void:
+	var width := 1.96
+	ticket = art.surface(grill,Vector3(0,0.91,-0.50),Vector3(width,0.23,0.04),"ticket")
+	for side in [-1,1]:
+		art.box(ticket,Vector3(side*0.96,-0.17,0),Vector3(0.025,0.54,0.03),steel)
+	art.box(ticket,Vector3(0,0.103,0),Vector3(width,0.036,0.031),green)
+	var title = art.box(ticket,Vector3(0,0.152,0),Vector3(0.28,0.075,0.029),green)
+	var paper := StandardMaterial3D.new()
+	paper.albedo_color = Color("e6dcc2")
+	paper.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var count := Layout.active_table_numbers().size()
+	var pitch := width/count
+	for i in range(count):
+		var x := width*0.5 - pitch*(i+0.5)
+		var card := Node3D.new()
+		ticket.add_child(card)
+		card.position.x = x
+		ticket_cards.append(card)
+		art.box(card,Vector3(0,-0.008,0),Vector3(pitch-0.022,0.19,0.008),paper).name = "Paper"
+		art.box(ticket,Vector3(x,0.092,0),Vector3(0.058,0.047,0.042),steel)
+		_ticket_label(card,Vector3(0,-0.018,0),"",Color("332e28")).name = "Ink"
+		_ticket_label(card,Vector3(0,-0.018,0),"",Color("332e28"),true).name = "BackInk"
+	for back in [false,true]:
+		_ticket_label(title,Vector3.ZERO,"PESANAN",Color("f5ead1"),back)
+
+func _ticket_label(parent: Node3D, at: Vector3, wording: String, color: Color, back := false) -> Label3D:
+	at.z += -0.022 if back else 0.022
+	var ink: Label3D = art.sign_text(parent,at,wording,0.00055,color)
+	ink.rotation.y = PI if back else 0.0
+	ink.double_sided = false
+	ink.shaded = false
+	return ink
 
 func _build_sign(steel: Material) -> void:
 	# Hangs at the main-street entrance near the till: read from the street,
@@ -447,7 +473,7 @@ func take_order(g) -> String:
 			return "客人：「Roti kosong satu.」　按 E 抄到 %02d 桌纸单。" % g.table
 		Diner.Stage.HEARD:
 			g.stage = Diner.Stage.CARRY_NOTE
-			return "已记单 #%03d。把纸单带到铁板右后方的绿色单夹，按 E 夹好。" % g.number
+			return "已记单 #%03d。把纸单带到铁板后沿的绿色单夹，按 E 夹好。" % g.number
 		Diner.Stage.QUEUE:
 			return "客人：「Ada meja kosong?」 · 收走空盘的桌子才可入座。"
 	return _guest_line(g)
@@ -457,20 +483,16 @@ func read_ticket() -> String:
 	for g in guests:
 		if g.stage == Diner.Stage.CARRY_NOTE:
 			g.stage = Diner.Stage.COOKING
+			clipped_orders.append(g.uid)
 			clipped = true
 	refresh()
-	var lines := _ticket_lines(false)
+	var lines := PackedStringArray()
+	for uid in clipped_orders:
+		var g = guest_by_uid(uid)
+		lines.append("#%03d · %02d 桌 · roti kosong ×1" % [g.number,g.table])
 	if lines.is_empty():
 		return "单夹是空的。"
 	return ("已夹单 · " if clipped else "") + "　".join(lines)
-
-func _ticket_lines(short: bool) -> PackedStringArray:
-	var lines := PackedStringArray()
-	var cooking := guests.filter(func(g): return g.stage == Diner.Stage.COOKING)
-	cooking.sort_custom(func(a,b): return a.number < b.number)
-	for g in cooking:
-		lines.append(("#%03d  T%02d\nROTI  x1" if short else "#%03d · %02d 桌 · roti kosong ×1") % [g.number,g.table])
-	return lines
 
 func notes_to_clip() -> bool:
 	for g in guests:
@@ -608,11 +630,17 @@ func computer_prompt() -> String:
 	return "E 订一箱面料（%d 份 · RM %.2f）　｜　钱箱 RM %.2f · 在途 %d 箱" % [CRATE_PORTIONS,CRATE_PRICE_SEN/100.0,wallet_sen/100.0,delivery.in_transit()]
 
 func refresh() -> void:
-	var lines := _ticket_lines(true)
-	ticket.get_node("Paper").visible = not lines.is_empty()
-	var ink: Label3D = ticket.get_node("Ink")
-	ink.visible = not lines.is_empty()
-	ink.text = "\n".join(lines.slice(0,3))
+	clipped_orders = clipped_orders.filter(func(uid):
+		var g = guest_by_uid(uid)
+		return g != null and g.stage == Diner.Stage.COOKING)
+	for i in range(ticket_cards.size()):
+		var card := ticket_cards[i]
+		card.visible = i < clipped_orders.size()
+		if card.visible:
+			var g = guest_by_uid(clipped_orders[i])
+			var wording := "#%03d  T%02d\nRoti kosong\nx1" % [g.number,g.table]
+			card.get_node("Ink").text = wording
+			card.get_node("BackInk").text = wording
 	for side in ["Front","Back"]:
 		var word: Label3D = sign_board.get_node(side)
 		word.text = "BUKA" if open else "TUTUP"
@@ -632,7 +660,8 @@ func capture() -> Dictionary:
 	return {"day":day,"target":target_guests,"open":open,"opened":opened_today,"spawned":spawned,
 		"ticket_no":next_ticket,"uid":next_uid,"turns":till_turns,"arrival":arrival_timer,
 		"wallet":wallet_sen,"revenue":revenue_sen,"spend":spend_sen,"paid":paid_today,"walked_out":walked_out,"lost_at_open":lost_at_open,
-		"bowl":bowl_stock,"plates":plate_stock,"closed":closed,"bankrupt":bankrupt,"summary":summary,"guests":crowd,"delivery":delivery.capture()}
+		"bowl":bowl_stock,"plates":plate_stock,"closed":closed,"bankrupt":bankrupt,"summary":summary,"guests":crowd,
+		"clipped_orders":clipped_orders.duplicate(),"delivery":delivery.capture()}
 
 func apply(state: Dictionary, animate_dt := 0.0) -> void:
 	day = state.day
@@ -668,5 +697,10 @@ func apply(state: Dictionary, animate_dt := 0.0) -> void:
 			g = _make_guest(uid)
 		g.apply(keep[uid],animate_dt)
 	guests.sort_custom(func(a,b): return a.uid < b.uid)
+	clipped_orders = state.get("clipped_orders",[]).duplicate()
+	if not state.has("clipped_orders"):
+		for g in guests:
+			if g.stage == Diner.Stage.COOKING:
+				clipped_orders.append(g.uid)
 	delivery.apply(state.delivery)
 	refresh()

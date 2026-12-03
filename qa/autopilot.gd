@@ -91,8 +91,9 @@ func pipeline() -> int:
 	for d in dishes("cooked") + dishes("meal"):
 		if not d.get_meta("eating",false) and not d.get_meta("served",false):
 			count += 1
-	if shop.bread and not shop.ruined:
-		count += 1
+	for slot in shop.grill_slots:
+		if slot.bread and not slot.ruined:
+			count += 1
 	# On a friend's machine only the snapshot knows what the others hold.
 	var hands: Array = shop.network.hands_seen if shop.network.is_guest() else shop._workers().map(func(w): return w.hand)
 	for held in hands:
@@ -117,6 +118,16 @@ func front() -> bool:
 func kitchen() -> bool:
 	return role in ["all","kitchen"]
 
+func empty_grill_slot() -> int:
+	for index in range(shop.grill_slots.size()):
+		if not shop.grill_slots[index].bread:
+			return index
+	return -1
+
+func stand_at_grill(index: int) -> void:
+	var point: Vector3 = shop.grill_point(index)
+	await stand(Vector3(point.x,0.87,-1.50),point)
+
 # One decision. Returns what it did, or "" when there is nothing to do yet.
 func step() -> String:
 	var s = shop.service
@@ -133,8 +144,9 @@ func step() -> String:
 			await press()
 			return _do("dough on worktop")
 		"raw":
-			if not shop.bread:
-				await stand(Vector3(0,0.87,-1.5),Vector3(0,1,-0.1))
+			var index := empty_grill_slot()
+			if index >= 0:
+				await stand_at_grill(index)
 				await press()
 				return _do("raw onto griddle")
 			var rest := free_spot(PREP_SPOTS)
@@ -150,10 +162,13 @@ func step() -> String:
 			await press()
 			return _do("cooked roti on the pass")
 		"plate":
-			if kitchen() and shop.bread and not shop.ruined and minf(shop.heat[0],shop.heat[1]) >= shop.READY:
-				await stand(Vector3(0,0.87,-1.5),Vector3(0,1,-0.1))
-				await press()
-				return _do("plate roti at griddle")
+			if kitchen():
+				for index in range(shop.grill_slots.size()):
+					var slot = shop.grill_slots[index]
+					if slot.cooked(shop.READY) and not slot.flipping:
+						await stand_at_grill(index)
+						await press()
+						return _do("plate roti at griddle")
 			var loose := pass_roti()
 			if front() and loose and loose.get_meta("item")=="cooked":
 				await stand(Vector3(loose.global_position.x,0.87,1.2),loose.global_position)
@@ -267,26 +282,29 @@ func front_step() -> String:
 
 func kitchen_step() -> String:
 	var s = shop.service
-	var grill_view := Vector3(0,1,-0.1)
-	if shop.bread and not shop.flipping:
-		if shop.ruined:
-			await stand(Vector3(0,0.87,-1.5),grill_view)
+	for index in range(shop.grill_slots.size()):
+		var slot = shop.grill_slots[index]
+		if not slot.bread or slot.flipping:
+			continue
+		if slot.ruined:
+			await stand_at_grill(index)
 			await press()
 			return _do("scrape burnt roti")
-		if minf(shop.heat[0],shop.heat[1]) >= shop.READY:
+		if slot.cooked(shop.READY):
 			if role == "all" and s.plate_stock > 0:
 				await stand(Vector3(-1.5,0.87,-1.55),STACK)
 				await press()
 				return _do("plate from stack")
-			await stand(Vector3(0,0.87,-1.5),grill_view)
+			await stand_at_grill(index)
 			await press()
 			return _do("lift cooked roti")
-		if shop.heat[shop.face] >= shop.READY:
-			await stand(Vector3(0,0.87,-1.5),grill_view)
+		if slot.heat[slot.face] >= shop.READY:
+			await stand_at_grill(index)
 			await press()
 			return _do("flip")
-	for d in dishes("raw"):
-		if not shop.bread:
+	var empty := empty_grill_slot() >= 0
+	if empty:
+		for d in dishes("raw"):
 			await stand(Vector3(d.global_position.x-0.35,0.87,-1.55),d.global_position)
 			await press()
 			return _do("take resting raw")
@@ -294,7 +312,7 @@ func kitchen_step() -> String:
 		var dough = d.get_node("Item/Dough")
 		if dough.remaining > 0.0:
 			continue
-		if dough.folds >= shop.PrepDough.FOLDS and (shop.bread or not dishes("raw").is_empty()):
+		if dough.folds >= shop.PrepDough.FOLDS and not empty:
 			continue
 		var label := "knead %d" % (dough.folds+1) if dough.folds < shop.PrepDough.FOLDS else "stretch"
 		await stand(Vector3(d.global_position.x-0.35,0.87,-1.55),d.global_position+Vector3.UP*0.06)
