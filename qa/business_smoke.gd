@@ -569,6 +569,72 @@ func corner_layout_checks():
 	route_clear([Vector3(0,0.9,1.20), Vector3(5.45,0.9,1.20), Vector3(5.45,0.9,3.45), Vector3(4.15,0.9,3.45)], "runner pass -> table 06")
 	route_clear([Vector3(0,0.9,1.20), Vector3(2.65,0.9,1.20), Vector3(2.65,0.9,6.45), Vector3(3.85,0.9,6.45)], "runner pass -> five-foot table 07")
 	route_clear([Vector3(0,0.9,1.20), Vector3(5.45,0.9,1.20), Vector3(5.45,0.9,1.85), Vector3(6.05,0.9,1.85)], "runner pass -> five-foot table 08")
+	route_clear([Vector3(5.45,0.9,5.65), Vector3(8.20,0.9,5.65), Vector3(8.20,0.9,4.85), Vector3(8.20,0.9,2.25), Vector3(8.20,0.9,-0.35)], "runner -> expansion tables 09-11")
+	route_clear([Vector3(5.15,0.9,-4.50), Vector3(5.15,0.9,-5.70), Vector3(3.75,0.9,-5.70), Vector3(6.55,0.9,-5.70)], "service lane back door -> all crate drop pickup spots")
+	route_clear([Vector3(0.0,0.9,8.35), Vector3(7.60,0.9,8.35), Vector3(8.20,0.9,5.65), Vector3(8.20,0.9,-4.50), Vector3(5.15,0.9,-4.50)], "five-foot way -> expansion -> service lane perimeter route")
+
+	# 2b. Invisible perimeter walls hold at kerb lines & service lane without meshes, consistent with _valid_pose.
+	var bound_walls := get_nodes_in_group("playable_bounds")
+	var walls_valid := bound_walls.size() >= 5
+	for w in bound_walls:
+		if not (w is StaticBody3D) or w.collision_layer != 1 or not w.find_children("*", "MeshInstance3D", true, false).is_empty():
+			walls_valid = false
+	check(walls_valid, "invisible StaticBody3D perimeter walls exist on layer 1 with no meshes (%d walls)" % bound_walls.size())
+
+	var col := KinematicCollision3D.new()
+	for mx in [-4.0, 0.0, 5.5, 8.0]:
+		var start := Vector3(mx, 0.9, 7.4)
+		var hit_main: bool = shop.player.test_move(Transform3D(Basis.IDENTITY, start), Vector3(0, 0, 5.0), col)
+		var stop_z := start.z + col.get_travel().z
+		check(hit_main and stop_z >= Layout.MAIN_KERB_Z - 0.10 and stop_z <= Layout.MAIN_KERB_Z + 0.10,
+			"main-street kerb wall stops player at x=%.1f (z=%.2f)" % [mx, stop_z])
+	for sz in [6.2, 3.55, 0.95, -1.5, -5.0]:
+		var start := Vector3(8.3, 0.9, sz)
+		var hit_side: bool = shop.player.test_move(Transform3D(Basis.IDENTITY, start), Vector3(5.0, 0, 0), col)
+		var stop_x := start.x + col.get_travel().x
+		check(hit_side and stop_x >= Layout.SIDE_KERB_X - 0.10 and stop_x <= Layout.SIDE_KERB_X + 0.10,
+			"side-street kerb wall stops player at z=%.2f (x=%.2f)" % [sz, stop_x])
+	var diag_start := Vector3(8.5, 0.9, 6.5)
+	var hit_corner: bool = shop.player.test_move(Transform3D(Basis.IDENTITY, diag_start), Vector3(4.0, 0, 4.0), col)
+	var diag_stop := diag_start + col.get_travel()
+	check(hit_corner and (diag_stop.x + diag_stop.z) <= 18.45,
+		"SE curved-kerb corner wall stops diagonal walk (%.2f, %.2f)" % [diag_stop.x, diag_stop.z])
+	for wz in [7.5, -5.0]:
+		var start := Vector3(-4.5, 0.9, wz)
+		var hit_west: bool = shop.player.test_move(Transform3D(Basis.IDENTITY, start), Vector3(-5.0, 0, 0), col)
+		var stop_x := start.x + col.get_travel().x
+		check(hit_west and stop_x >= Layout.PLAYER_X_MIN - 0.10 and stop_x <= Layout.PLAYER_X_MIN + 0.10,
+			"west boundary wall stops player at z=%.1f (x=%.2f)" % [wz, stop_x])
+	for nx in [0.0, 5.15]:
+		var start := Vector3(nx, 0.9, -5.5)
+		var hit_north: bool = shop.player.test_move(Transform3D(Basis.IDENTITY, start), Vector3(0, 0, -5.0), col)
+		var stop_z := start.z + col.get_travel().z
+		check(hit_north and stop_z >= Layout.PLAYER_Z_MIN - 0.10 and stop_z <= Layout.PLAYER_Z_MIN + 0.10,
+			"service-lane north wall stops player at x=%.2f (z=%.2f)" % [nx, stop_z])
+
+	# Verify multiplayer _valid_pose accepts every reachable corner and rejects middle-of-road positions.
+	var reachable_poses := [
+		Vector3(Layout.PLAYER_X_MIN, 1.61, Layout.PLAYER_Z_MAX),
+		Vector3(Layout.PLAYER_X_MIN, 1.61, Layout.PLAYER_Z_MIN),
+		Vector3(Layout.PLAYER_X_MAX, 1.61, Layout.PLAYER_Z_MIN),
+		Vector3(Layout.PLAYER_X_MAX, 1.61, 2.0),
+		Vector3(10.17, 1.61, 8.12),
+		Vector3(5.15, 1.61, -5.70),
+	]
+	var all_valid := true
+	for p in reachable_poses:
+		if not shop.network._valid_pose(Transform3D(Basis.IDENTITY, p)):
+			all_valid = false
+	check(all_valid, "multiplayer _valid_pose accepts every reachable boundary position")
+	check(not shop.network._valid_pose(Transform3D(Basis.IDENTITY, Vector3(15.0, 1.61, 0.0)))
+		and not shop.network._valid_pose(Transform3D(Basis.IDENTITY, Vector3(0.0, 1.61, 13.0))),
+		"multiplayer _valid_pose rejects positions in middle of roads")
+
+	# Verify moving street traffic advances smoothly during unpaused physics ticks.
+	var car_before: Vector3 = shop.art.street.props._moving_cars[0].node.position
+	await bot.frames(30)
+	var car_after: Vector3 = shop.art.street.props._moving_cars[0].node.position
+	check(car_before.distance_to(car_after) > 0.5, "street traffic animates smoothly along road corridors")
 	# 3. Crates arrive outside the back door in the service lane and can be carried into the bowl.
 	await bot.stand(Vector3(-3.9,0.87,-1.75),s.computer.global_position)
 	await bot.press()

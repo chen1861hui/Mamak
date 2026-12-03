@@ -145,4 +145,27 @@ func _run() -> void:
 	_aim(cashier_pos, cashier_target, 58.0)
 	await _capture("interior-cashier-night.png")
 
+	# 7. Occlusion verification views from reachable player eye-level positions (dusk ~19:00)
+	daylight.set_minutes(19.0 * 60.0)
+	_aim(Vector3(6.2, 1.61, 7.8), Vector3(-48.0, 2.4, 11.5), 58.0)
+	await _capture("occlusion-main-west.png")
+
+	_aim(Vector3(3.5, 1.61, 7.8), Vector3(58.0, 2.8, 12.2), 58.0)
+	await _capture("occlusion-main-east.png")
+
+	_aim(Vector3(9.8, 1.61, 4.2), Vector3(14.8, 3.2, -56.0), 56.0)
+	await _capture("occlusion-side-north.png")
+
+	_aim(Vector3(9.6, 1.61, 7.2), Vector3(14.8, 2.8, 62.0), 58.0)
+	await _capture("occlusion-side-south.png")
+
+	_aim(Vector3(6.4, 1.61, -4.8), Vector3(-36.0, 2.1, -6.2), 60.0)
+	await _capture("occlusion-service-lane-west.png")
+
+	_aim(Vector3(-2.5, 1.61, -5.2), Vector3(24.0, 2.4, -7.0), 60.0)
+	await _capture("occlusion-service-lane-east.png")
+
+	_aim(Vector3(-0.5, 1.61, 2.0), Vector3(16.0, 2.3, 24.0), 66.0)
+	await _capture("occlusion-interior-out.png")
+
 	quit(1 if failed else 0)

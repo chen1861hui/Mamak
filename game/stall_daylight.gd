@@ -56,6 +56,12 @@ func _ready() -> void:
 		environment.glow_strength = 0.85
 		environment.glow_hdr_threshold = 1.18
 		environment.fog_enabled = true
+		environment.fog_mode = Environment.FOG_MODE_DEPTH
+		environment.fog_depth_begin = 26.0
+		environment.fog_depth_end = 165.0
+		environment.fog_depth_curve = 1.35
+		environment.fog_aerial_perspective = 0.48
+		environment.fog_sky_affect = 0.18
 
 	world.environment = environment
 	add_child(world)
@@ -118,8 +124,9 @@ func set_minutes(value: float) -> void:
 	environment.tonemap_exposure = lerpf(1.00, 1.06, night_mix)
 	environment.glow_intensity = lerpf(0.24, 0.46, night_mix)
 	environment.glow_bloom = lerpf(0.08, 0.16, night_mix)
-	environment.fog_density = lerpf(0.0018, 0.0034, night_mix)
-	environment.fog_light_color = Color("162034").lerp(Color("90a8c4"), 1.0 - night_mix).lerp(Color("b8cadb"), afternoon_mix)
+	environment.fog_density = lerpf(0.52, 0.68, night_mix)
+	environment.fog_light_color = Color("141e32").lerp(Color("7f9ab8"), 1.0 - night_mix).lerp(Color("c6d4e2"), afternoon_mix)
+	environment.fog_light_energy = lerpf(0.65, 1.05, 1.0 - night_mix * 0.45)
 
 	# Interior cool-clean fluorescent tubes stay bright & crisp at dusk/night so roti crust and paper order tickets read clearly
 	tube_glass.emission_energy_multiplier = 0.25 + 1.85 * practical

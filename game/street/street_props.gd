@@ -12,8 +12,13 @@ const CHAIR_RED_PATH := "res://art/props/chair_red.glb"
 const CHAIR_GREEN_PATH := "res://art/props/chair_green.glb"
 const CONDIMENTS_PATH := "res://art/props/condiments.glb"
 
+var _moving_cars: Array[Dictionary] = []
+var _walking_peds: Array[Dictionary] = []
+
 
 func build_all(root: Node3D, m: Mats, cfg: Dictionary) -> void:
+	_moving_cars.clear()
+	_walking_peds.clear()
 	var props := Node3D.new()
 	props.name = "StreetProps"
 	root.add_child(props)
@@ -27,6 +32,13 @@ func build_all(root: Node3D, m: Mats, cfg: Dictionary) -> void:
 	_build_pedestrians(props, m, cfg)
 	_build_street_furniture(props, m, cfg)
 	_build_side_street_continuation(props, m, cfg)
+
+
+func tick(dt: float) -> void:
+	if dt <= 0.0 or dt > 0.25:
+		return
+	_tick_cars(dt)
+	_tick_pedestrians(dt)
 
 
 func dress_exterior_table(table_body: Node3D, table_number: int, locked: bool, m: Mats) -> void:
@@ -139,18 +151,21 @@ func _build_roads_and_paving(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 		0.0
 	)
 
-	# Continuous road asphalt base plane (top at y = -kerb_h)
-	m.box(parent, Vector3(4.0, -kerb_h - 0.10, -18.0), Vector3(135.0, 0.20, 145.0), asphalt_mat, false)
+	# Continuous road asphalt base plane (top at y = -kerb_h, spans all 4 T-junction cross-streets)
+	m.box(parent, Vector3(2.0, -kerb_h - 0.10, 0.0), Vector3(156.0, 0.20, 160.0), asphalt_mat, false)
+	# Matte urban ground skirt beneath distant skyline rings so zero world edges ever appear
+	var skirt_mat := m.solid_mat("urban_ground_skirt", Color("2b3033"), 0.0, 0.98)
+	m.box(parent, Vector3(0.0, -kerb_h - 0.34, 0.0), Vector3(340.0, 0.20, 340.0), skirt_mat, false)
 
-	# Corner five-foot-way & sidewalk slab (z = sl_z1 .. z_kerb, x = -36 .. x_kerb) with smooth curved corner!
+	# Corner five-foot-way & sidewalk slab (z = sl_z1 .. z_kerb, x = -55 .. x_kerb) with smooth curved corner!
 	# Ends cleanly at sl_z1 (-3.20) so the rear service lane (z = -8.60..-3.20) is flush for the delivery lorry!
-	_build_rounded_sidewalk(parent, -36.0, x_kerb, sl_z1, z_kerb, r, kerb_h, paving_mat, m)
+	_build_rounded_sidewalk(parent, -55.0, x_kerb, sl_z1, z_kerb, r, kerb_h, paving_mat, m)
 
-	# Side-street sidewalk block continuing past the rear service lane (z = -48 .. sl_z0)
-	m.box(parent, Vector3(-12.5, -kerb_h * 0.5, (-48.0 + sl_z0) * 0.5), Vector3(46.3, kerb_h, sl_z0 - (-48.0)), paving_mat, false)
+	# Side-street sidewalk block continuing past the rear service lane (z = -60 .. sl_z0)
+	m.box(parent, Vector3((-55.0 + x_kerb) * 0.5, -kerb_h * 0.5, (-60.0 + sl_z0) * 0.5), Vector3(x_kerb - (-55.0), kerb_h, sl_z0 - (-60.0)), paving_mat, false)
 
-	# Service lane rear tarmac strip (y = -0.035, smooth ramp for lorry & abang!)
-	m.box(parent, Vector3(-4.0, -0.075, (sl_z0 + sl_z1) * 0.5), Vector3(36.0, 0.08, sl_z1 - sl_z0 + 0.12), lane_mat, false)
+	# Service lane rear tarmac strip (y = -0.035, x = -48 .. x_kerb, smooth ramp for lorry & abang!)
+	m.box(parent, Vector3((-48.0 + x_kerb) * 0.5, -0.075, (sl_z0 + sl_z1) * 0.5), Vector3(x_kerb - (-48.0), 0.08, sl_z1 - sl_z0 + 0.12), lane_mat, false)
 
 	# Awning expansion area pad visual inset + subtle painted border markers (x = 8.10..10.50, z = -2.20..6.40)
 	var exp_cx: float = (cfg.expansion_x_min + cfg.expansion_x_max) * 0.5
@@ -164,13 +179,19 @@ func _build_roads_and_paving(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	m.box(parent, Vector3(cfg.expansion_x_min + 0.03, 0.005, exp_cz), Vector3(0.06, 0.006, exp_d), mark, false)
 	m.box(parent, Vector3(cfg.expansion_x_max - 0.03, 0.005, exp_cz), Vector3(0.06, 0.006, exp_d), mark, false)
 
-	# Opposite sidewalk across the side street (x >= x_kerb + side_w)
-	var x_opp := x_kerb + side_w
-	m.box(parent, Vector3(x_opp + 5.5, -kerb_h * 0.5, -20.0), Vector3(11.0, kerb_h, 58.0), paving_mat, false)
+	# Opposite sidewalks across side street & east main street (NE quadrant, z = -60 .. z_kerb)
+	var x_opp := x_kerb + side_w # 19.55
+	var z_opp := z_kerb + main_w # 17.80
+	m.box(parent, Vector3(x_opp + 5.5, -kerb_h * 0.5, (-60.0 + z_kerb) * 0.5), Vector3(11.0, kerb_h, z_kerb - (-60.0)), paving_mat, false)
+	m.box(parent, Vector3((x_opp + 58.0) * 0.5, -kerb_h * 0.5, (5.5 + z_kerb) * 0.5), Vector3(58.0 - x_opp, kerb_h, z_kerb - 5.5), paving_mat, false)
 
-	# Opposite sidewalk across the main street (z >= z_kerb + main_w, stopping west of intersection!)
-	var z_opp := z_kerb + main_w
-	m.box(parent, Vector3(-11.0, -kerb_h * 0.5, z_opp + 5.5), Vector3(40.0, kerb_h, 11.0), paving_mat, false)
+	# Opposite sidewalk across main street, West of intersection (x = -55 .. x_kerb, z = z_opp .. 26.8) + South Side Street West sidewalk
+	m.box(parent, Vector3((-55.0 + x_kerb) * 0.5, -kerb_h * 0.5, z_opp + 4.5), Vector3(x_kerb - (-55.0), kerb_h, 9.0), paving_mat, false)
+	m.box(parent, Vector3((1.5 + x_kerb) * 0.5, -kerb_h * 0.5, (26.8 + 58.0) * 0.5), Vector3(x_kerb - 1.5, kerb_h, 58.0 - 26.8), paving_mat, false)
+
+	# Opposite sidewalk across main street, East of intersection (x = x_opp .. 58, z = z_opp .. 26.8) + South Side Street East sidewalk
+	m.box(parent, Vector3((x_opp + 58.0) * 0.5, -kerb_h * 0.5, z_opp + 4.5), Vector3(58.0 - x_opp, kerb_h, 9.0), paving_mat, false)
+	m.box(parent, Vector3(x_opp + 4.5, -kerb_h * 0.5, (26.8 + 58.0) * 0.5), Vector3(9.0, kerb_h, 58.0 - 26.8), paving_mat, false)
 
 	# Yellow tactile paving warning strip right at the corner ramp facing the zebra crossing!
 	m.box(parent, Vector3(x_kerb - 2.35, 0.005, z_kerb - 0.52), Vector3(2.20, 0.010, 0.56), tactile_mat, false)
@@ -293,10 +314,22 @@ func _build_kerbs_and_drains(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 		z -= sl
 		oidx += 1
 
+	# 5b. Continuous concrete kerb strips along far street extensions (low draw calls!)
+	var far_kerb := m.solid_mat("far_kerb_conc", Color("aeb2b0"), 0.0, 0.88)
+	var z_opp: float = z_kerb + float(cfg.main_street_width)
+	m.box(parent, Vector3(-44.5, -kerb_h * 0.5 + 0.008, z_kerb - kw * 0.42), Vector3(21.0, kerb_h + 0.016, kw), far_kerb, false)
+	m.box(parent, Vector3(x_kerb - kw * 0.42, -kerb_h * 0.5 + 0.008, -53.0), Vector3(kw, kerb_h + 0.016, 14.0), far_kerb, false)
+	m.box(parent, Vector3(x_opp + kw * 0.42, -kerb_h * 0.5 + 0.008, -53.0), Vector3(kw, kerb_h + 0.016, 14.0), far_kerb, false)
+	m.box(parent, Vector3((x_opp + 58.0) * 0.5, -kerb_h * 0.5 + 0.008, z_kerb - kw * 0.42), Vector3(58.0 - x_opp, kerb_h + 0.016, kw), far_kerb, false)
+	m.box(parent, Vector3((-55.0 + x_kerb) * 0.5, -kerb_h * 0.5 + 0.008, z_opp + kw * 0.42), Vector3(x_kerb - (-55.0), kerb_h + 0.016, kw), far_kerb, false)
+	m.box(parent, Vector3((x_opp + 58.0) * 0.5, -kerb_h * 0.5 + 0.008, z_opp + kw * 0.42), Vector3(58.0 - x_opp, kerb_h + 0.016, kw), far_kerb, false)
+	m.box(parent, Vector3(x_kerb - kw * 0.42, -kerb_h * 0.5 + 0.008, 38.0), Vector3(kw, kerb_h + 0.016, 40.0), far_kerb, false)
+	m.box(parent, Vector3(x_opp + kw * 0.42, -kerb_h * 0.5 + 0.008, 38.0), Vector3(kw, kerb_h + 0.016, 40.0), far_kerb, false)
+
 	# 6. Concrete gutter channels + Art Library cast-iron storm drain grilles (drain_grille.glb)!
 	var gutter_y := -kerb_h + 0.005
-	m.box(parent, Vector3(-12.0, gutter_y, z_kerb + 0.18), Vector3(42.0, 0.012, 0.36), drain_conc, false)
-	m.box(parent, Vector3(x_kerb + 0.18, gutter_y, -20.0), Vector3(0.36, 0.012, 52.0), drain_conc, false)
+	m.box(parent, Vector3(-22.0, gutter_y, z_kerb + 0.18), Vector3(64.0, 0.012, 0.36), drain_conc, false)
+	m.box(parent, Vector3(x_kerb + 0.18, gutter_y, -26.0), Vector3(0.36, 0.012, 64.0), drain_conc, false)
 
 	var grate_y := -kerb_h - 0.030
 	m.spawn_glb(parent, DRAIN_GRILLE_PATH, Vector3(5.6, grate_y, z_kerb + 0.18), 0.0, Vector3.ONE)
@@ -327,22 +360,27 @@ func _build_road_markings(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	m.box(parent, Vector3(x_kerb + side_w * 0.25, py, z_kerb + 0.35), Vector3(side_w * 0.46, 0.006, 0.26), paint_white, false)
 	m.box(parent, Vector3(x_kerb + side_w * 0.50, py, z_kerb - 1.25), Vector3(0.22, 0.006, 3.45), paint_white, false)
 
-	# 3. Dashed center lane lines down the side street
+	# 3. Dashed center lane lines down both legs of the side street (north & south of main road)
 	var x_mid := x_kerb + side_w * 0.5
-	for i in range(13):
+	for i in range(14):
 		var lz := 2.2 - i * 4.4
 		m.box(parent, Vector3(x_mid, py, lz), Vector3(0.16, 0.006, 2.2), paint_white, false)
+	for i in range(9):
+		var lz_s := z_kerb + main_w + 3.0 + i * 4.4
+		m.box(parent, Vector3(x_mid, py, lz_s), Vector3(0.16, 0.006, 2.2), paint_white, false)
 
-	# 4. Dashed center lane lines along the main street
+	# 4. Dashed center lane lines along both legs of main street (skipping intersection)
 	var z_mid := z_kerb + main_w * 0.5
-	for i in range(12):
-		var lx := -30.0 + i * 4.8
+	for i in range(22):
+		var lx := -50.0 + i * 4.8
+		if lx > x_kerb - 1.0 and lx < x_kerb + side_w + 1.0:
+			continue
 		m.box(parent, Vector3(lx, py, z_mid), Vector3(2.3, 0.006, 0.16), paint_white, false)
 
 	# 5. Crisp yellow no-parking gutter line curving around corner & down side street
 	var y_off := 0.44
-	m.box(parent, Vector3(-12.0, py, z_kerb + y_off), Vector3(41.0, 0.006, 0.11), paint_yellow, false)
-	m.box(parent, Vector3(x_kerb + y_off, py, -20.0), Vector3(0.11, 0.006, 52.0), paint_yellow, false)
+	m.box(parent, Vector3(-22.0, py, z_kerb + y_off), Vector3(61.0, 0.006, 0.11), paint_yellow, false)
+	m.box(parent, Vector3(x_kerb + y_off, py, -26.0), Vector3(0.11, 0.006, 64.0), paint_yellow, false)
 	var cx := x_kerb - r
 	var cz := z_kerb - r
 	var yr := r + y_off
@@ -362,19 +400,29 @@ func _build_streetlights(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	var z_kerb: float = cfg.main_kerb_z
 	var side_w: float = cfg.side_street_width
 	var x_opp := x_kerb + side_w
+	var z_opp: float = z_kerb + float(cfg.main_street_width)
 	var sl_z0: float = cfg.service_lane_z_min
 
 	var bulb_mat := m.emissive_mat("streetlight_bulb", Color("fff4d6"), Color("ffb85c"), 6.5, m.lamp_bulb_materials)
 
 	# Keep all poles outside the service lane (z < sl_z0) and clear of walk-in customer paths!
+	# Distant poles (spot: false) use emissive bulbs only for zero extra dynamic-light GPU cost.
 	var specs := [
 		{"pos": Vector3(x_kerb - 0.34, 0.0, sl_z0 - 1.2), "rot": PI * 0.5, "spot": true},
 		{"pos": Vector3(x_kerb - 0.34, 0.0, -24.5), "rot": PI * 0.5, "spot": true},
+		{"pos": Vector3(x_kerb - 0.34, 0.0, -44.0), "rot": PI * 0.5, "spot": false},
 		{"pos": Vector3(x_opp + 0.34, 0.0, -11.5), "rot": -PI * 0.5, "spot": true},
 		{"pos": Vector3(x_opp + 0.34, 0.0, -29.0), "rot": -PI * 0.5, "spot": false},
+		{"pos": Vector3(x_opp + 0.34, 0.0, -47.0), "rot": -PI * 0.5, "spot": false},
 		{"pos": Vector3(-16.5, 0.0, z_kerb - 0.34), "rot": 0.0, "spot": true},
-		{"pos": Vector3(2.8, 0.0, z_kerb + cfg.main_street_width + 0.34), "rot": PI, "spot": true},
+		{"pos": Vector3(-38.0, 0.0, z_kerb - 0.34), "rot": 0.0, "spot": false},
+		{"pos": Vector3(2.8, 0.0, z_opp + 0.34), "rot": PI, "spot": true},
+		{"pos": Vector3(-24.0, 0.0, z_opp + 0.34), "rot": PI, "spot": false},
+		{"pos": Vector3(34.0, 0.0, z_kerb - 0.34), "rot": 0.0, "spot": false},
+		{"pos": Vector3(42.0, 0.0, z_opp + 0.34), "rot": PI, "spot": false},
 		{"pos": Vector3(x_opp + 0.35, 0.0, 4.2), "rot": -PI * 0.5, "spot": true},
+		{"pos": Vector3(x_kerb - 0.34, 0.0, 34.0), "rot": PI * 0.5, "spot": false},
+		{"pos": Vector3(x_opp + 0.34, 0.0, 44.0), "rot": -PI * 0.5, "spot": false},
 	]
 	for sp in specs:
 		_spawn_streetlight(parent, sp.pos, sp.rot, sp.spot, m, bulb_mat)
@@ -401,6 +449,7 @@ func _build_trees(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	var z_kerb: float = cfg.main_kerb_z
 	var side_w: float = cfg.side_street_width
 	var x_opp := x_kerb + side_w
+	var z_opp: float = z_kerb + float(cfg.main_street_width)
 	var sl_z0: float = cfg.service_lane_z_min
 
 	var bark_mat := m.ph_pbr_mat("tree_bark", "bark_brown_02", Color("9a8b7d"), 0.0, 0.94, Vector3(1.2, 1.2, 1.2), false, 0.95)
@@ -409,15 +458,20 @@ func _build_trees(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	var leaf_mat_1 := m.foliage_mat("foliage_1", Color(0.72, 0.84, 0.64))
 	var leaf_mat_2 := m.foliage_mat("foliage_2", Color(0.60, 0.74, 0.54))
 
-	# Strictly outside the service lane (z < sl_z0) and clear of walk-in paths!
+	# Strictly outside the service lane (z < sl_z0) and clear of walk-in paths & cameras!
 	var trees := [
 		{"pos": Vector3(-18.6, 0.0, z_kerb - 0.68), "scale": 1.15, "seed": 11, "pit": true},
+		{"pos": Vector3(-35.5, 0.0, z_kerb - 0.68), "scale": 1.20, "seed": 17, "pit": true},
 		{"pos": Vector3(x_kerb - 0.68, 0.0, sl_z0 - 2.6), "scale": 1.22, "seed": 23, "pit": true},
 		{"pos": Vector3(x_kerb - 0.68, 0.0, -22.5), "scale": 1.18, "seed": 37, "pit": true},
 		{"pos": Vector3(x_kerb - 0.68, 0.0, -36.5), "scale": 1.12, "seed": 53, "pit": true},
 		{"pos": Vector3(x_opp + 0.72, 0.0, -8.5), "scale": 1.06, "seed": 71, "pit": true},
 		{"pos": Vector3(x_opp + 0.72, 0.0, -24.5), "scale": 1.12, "seed": 89, "pit": true},
-		{"pos": Vector3(4.8, 0.0, z_kerb + cfg.main_street_width + 0.85), "scale": 1.18, "seed": 103, "pit": true},
+		{"pos": Vector3(4.8, 0.0, z_opp + 0.85), "scale": 1.18, "seed": 103, "pit": true},
+		{"pos": Vector3(-22.0, 0.0, z_opp + 0.85), "scale": 1.15, "seed": 113, "pit": true},
+		{"pos": Vector3(31.5, 0.0, z_opp + 0.85), "scale": 1.16, "seed": 127, "pit": true},
+		{"pos": Vector3(x_kerb - 0.75, 0.0, 39.5), "scale": 1.15, "seed": 139, "pit": true},
+		{"pos": Vector3(x_opp + 0.75, 0.0, 33.5), "scale": 1.14, "seed": 149, "pit": true},
 	]
 	for t in trees:
 		_build_tropical_tree(parent, t.pos, t.scale, t.seed, t.pit, m, bark_mat, soil_mat, rim_mat, leaf_mat_1, leaf_mat_2)
@@ -454,7 +508,7 @@ func _build_tropical_tree(
 
 
 # ==============================================================================
-# VEHICLES — Single-function spawners using the Art Library (game/art/traffic.gd & step_through.glb)
+# VEHICLES — Moving Malaysian traffic turning behind T-junction occluders + parked bikes
 # ==============================================================================
 func _build_vehicles(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	var x_kerb: float = cfg.side_kerb_x
@@ -462,11 +516,43 @@ func _build_vehicles(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	var kerb_h: float = cfg.kerb_height
 	var road_y := -kerb_h
 
-	# Moving/idling traffic along the side street & parked hatchback on far main street
-	_spawn_car(parent, Traffic.Kind.SEDAN, Vector3(x_kerb + 6.4, road_y, -11.5), PI, true, m)
-	_spawn_car(parent, Traffic.Kind.SUV, Vector3(x_kerb + 2.8, road_y, -23.5), PI, true, m)
-	_spawn_car(parent, Traffic.Kind.HATCHBACK, Vector3(x_kerb + 7.0, road_y, -28.0), 0.0, true, m)
-	_spawn_car(parent, Traffic.Kind.HATCHBACK, Vector3(-19.5, road_y, z_kerb + 1.55), PI * 0.5, false, m)
+	# Malaysian left-hand driving tracks! Every track begins and ends tucked behind
+	# a T-junction corner shophouse block so cars NEVER pop into view at a world edge.
+	var track_side_n: Array[Vector3] = [
+		Vector3(-2.0, road_y, 59.5),
+		Vector3(x_kerb + 2.45, road_y, 59.5),
+		Vector3(x_kerb + 2.45, road_y, -61.0),
+		Vector3(-2.0, road_y, -61.0),
+	]
+	var track_side_s: Array[Vector3] = [
+		Vector3(34.0, road_y, -62.5),
+		Vector3(x_kerb + 6.65, road_y, -62.5),
+		Vector3(x_kerb + 6.65, road_y, 60.5),
+		Vector3(34.0, road_y, 60.5),
+	]
+	var track_main_e: Array[Vector3] = [
+		Vector3(-58.5, road_y, 32.0),
+		Vector3(-58.5, road_y, z_kerb + 2.50),
+		Vector3(59.5, road_y, z_kerb + 2.50),
+		Vector3(59.5, road_y, -8.0),
+	]
+	var track_main_w: Array[Vector3] = [
+		Vector3(59.5, road_y, 34.0),
+		Vector3(59.5, road_y, z_kerb + 6.90),
+		Vector3(-58.5, road_y, z_kerb + 6.90),
+		Vector3(-58.5, road_y, -10.0),
+	]
+
+	# Initial distances keep cars nicely composed in all preview views and clear of corner camera (13.2, 19.6)
+	_spawn_moving_car(parent, Traffic.Kind.SEDAN, track_side_n, 86.5, 6.4, "side", m)
+	_spawn_moving_car(parent, Traffic.Kind.SUV, track_side_n, 110.0, 6.4, "side", m)
+	_spawn_moving_car(parent, Traffic.Kind.HATCHBACK, track_side_s, 55.0, 6.1, "side", m)
+	_spawn_moving_car(parent, Traffic.Kind.SEDAN, track_side_s, 114.0, 6.1, "side", m)
+	_spawn_moving_car(parent, Traffic.Kind.SEDAN, track_main_e, 60.0, 6.8, "main", m)
+	_spawn_moving_car(parent, Traffic.Kind.SUV, track_main_w, 46.0, 6.6, "main", m)
+
+	# Parked hatchback outside KEDAI RUNCIT (far main street kerb, lights off)
+	_spawn_car(parent, Traffic.Kind.HATCHBACK, Vector3(-22.5, road_y, z_kerb + 1.15), PI * 0.5, false, m)
 
 	# Parked Malaysian scooters & motorbikes along side-street kerb (strictly south of z=5.0, clear of side-street diner entry & service lane!)
 	var bike_specs := [
@@ -483,7 +569,7 @@ func _build_vehicles(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	_spawn_motorbike(parent, true, Vector3(-9.65, road_y, z_kerb + 0.88), 0.78, m)
 
 
-func _spawn_car(parent: Node3D, kind: Traffic.Kind, pos: Vector3, rot_y: float, lights_on: bool, m: Mats) -> void:
+func _spawn_car(parent: Node3D, kind: Traffic.Kind, pos: Vector3, rot_y: float, lights_on: bool, m: Mats) -> Node3D:
 	var car := Traffic.vehicle(kind)
 	car.position = pos
 	car.rotation.y = rot_y
@@ -496,7 +582,95 @@ func _spawn_car(parent: Node3D, kind: Traffic.Kind, pos: Vector3, rot_y: float, 
 		for sx in [-0.56, 0.56]:
 			m.box(car, Vector3(sx, 0.72, -half_len + 0.04), Vector3(0.26, 0.10, 0.05), tail_mat, false)
 			m.box(car, Vector3(sx, 0.64, half_len - 0.04), Vector3(0.24, 0.10, 0.05), head_mat, false)
-		m.add_omni(car, Vector3(0, 0.62, -half_len - 0.35), Color("ff3222"), 0.60, 4.2, m.street_lights, false)
+	return car
+
+
+func _spawn_moving_car(
+	parent: Node3D,
+	kind: Traffic.Kind,
+	waypoints: Array[Vector3],
+	initial_dist: float,
+	speed: float,
+	corridor: String,
+	m: Mats
+) -> void:
+	var seg_lengths: Array[float] = []
+	var total := 0.0
+	for i in range(waypoints.size() - 1):
+		var l := waypoints[i].distance_to(waypoints[i + 1])
+		seg_lengths.append(l)
+		total += l
+	var car := _spawn_car(parent, kind, waypoints[0], 0.0, true, m)
+	var entry := {
+		"node": car,
+		"waypoints": waypoints,
+		"seg_lengths": seg_lengths,
+		"total": total,
+		"dist": fposmod(initial_dist, total),
+		"speed": speed,
+		"corridor": corridor,
+	}
+	_pose_car(entry)
+	_moving_cars.append(entry)
+
+
+func _pose_car(entry: Dictionary) -> void:
+	var wps: Array[Vector3] = entry.waypoints
+	var segs: Array[float] = entry.seg_lengths
+	var d: float = entry.dist
+	for i in range(segs.size()):
+		if d <= segs[i] or i == segs.size() - 1:
+			var t := clampf(d / maxf(0.001, segs[i]), 0.0, 1.0)
+			var p0 := wps[i]
+			var p1 := wps[i + 1]
+			var car: Node3D = entry.node
+			car.position = p0.lerp(p1, t)
+			var dir := p1 - p0
+			if dir.length_squared() > 0.0001:
+				car.rotation.y = atan2(dir.x, dir.z)
+			return
+		d -= segs[i]
+
+
+func _in_intersection(p: Vector3, pad := 0.0) -> bool:
+	return p.x >= 7.5 - pad and p.x <= 22.5 + pad and p.z >= 5.8 - pad and p.z <= 20.5 + pad
+
+
+func _tick_cars(dt: float) -> void:
+	for i in range(_moving_cars.size()):
+		var entry: Dictionary = _moving_cars[i]
+		var car: Node3D = entry.node
+		if not is_instance_valid(car):
+			continue
+		var cur_pos := car.position
+		var fwd := Vector3(sin(car.rotation.y), 0.0, cos(car.rotation.y))
+		var yield_stop := false
+
+		# Yield before entering intersection if a perpendicular vehicle is currently crossing
+		if not _in_intersection(cur_pos, 0.0) and _in_intersection(cur_pos + fwd * 5.2, 0.0):
+			for j in range(_moving_cars.size()):
+				if j == i:
+					continue
+				var other: Dictionary = _moving_cars[j]
+				if other.corridor != entry.corridor and _in_intersection(other.node.position, 1.5):
+					yield_stop = true
+					break
+
+		# Keep safe following gap from vehicles ahead in the same lane
+		if not yield_stop:
+			for j in range(_moving_cars.size()):
+				if j == i:
+					continue
+				var other_node: Node3D = _moving_cars[j].node
+				var delta := other_node.position - cur_pos
+				var ahead := delta.dot(fwd)
+				if ahead > 0.0 and ahead < 8.5 and absf(delta.cross(fwd).y) < 1.6:
+					yield_stop = true
+					break
+
+		if not yield_stop:
+			entry.dist = fposmod(float(entry.dist) + float(entry.speed) * dt, float(entry.total))
+			_pose_car(entry)
 
 
 func _spawn_motorbike(parent: Node3D, is_scooter: bool, pos: Vector3, rot_y: float, m: Mats) -> void:
@@ -514,33 +688,43 @@ func _spawn_motorbike(parent: Node3D, is_scooter: bool, pos: Vector3, rot_y: flo
 
 
 # ==============================================================================
-# PEDESTRIANS — Single-function spawner using Art Library (game/art/person_rig.gd)
+# PEDESTRIANS — Patrolling street pedestrians outside Mamak playable bounds & diner routes
 # ==============================================================================
 func _build_pedestrians(parent: Node3D, _m: Mats, cfg: Dictionary) -> void:
 	var x_kerb: float = cfg.side_kerb_x
 	var z_kerb: float = cfg.main_kerb_z
-	var kerb_h: float = cfg.kerb_height
 	var x_opp: float = x_kerb + float(cfg.side_street_width)
+	var z_opp: float = z_kerb + float(cfg.main_street_width)
 
-	# Keep all street pedestrians strictly outside walk-in routes & dining tables!
-	var folks := [
-		# Man crossing main street on the zebra crossing
-		{"pos": Vector3(2.8, -kerb_h, z_kerb + 1.65), "rot": 0.95, "body": PersonRig.Body.MAN, "shirt": "c4ced8", "walking": true},
-		# Man walking along right side-street five-foot way / kerb
-		{"pos": Vector3(7.65, 0.0, 5.15), "rot": PI + 0.06, "body": PersonRig.Body.MAN, "shirt": "5b6c5e", "walking": true},
-		# Woman walking along front five-foot way outside FARMASI
-		{"pos": Vector3(-8.4, 0.0, 7.35), "rot": 1.38, "body": PersonRig.Body.WOMAN, "shirt": "965c66", "walking": true},
-		# Man browsing outside KEDAI RUNCIT
-		{"pos": Vector3(-14.2, 0.0, 7.15), "rot": 2.90, "body": PersonRig.Body.MAN, "shirt": "2d4964", "walking": false},
-		# Opposite side-street pedestrians
-		{"pos": Vector3(x_opp + 0.95, 0.0, -3.5), "rot": -2.75, "body": PersonRig.Body.MAN, "shirt": "d4c8b4", "walking": true},
-		{"pos": Vector3(x_opp + 1.15, 0.0, -11.2), "rot": 0.18, "body": PersonRig.Body.WOMAN, "shirt": "486a82", "walking": true},
+	# Keep all street pedestrians strictly outside Mamak walkable area, tables & customer walk-in paths!
+	var patrol_specs := [
+		# Woman strolling along front five-foot way outside FARMASI & KEDAI RUNCIT
+		{"a": Vector3(-7.6, 0.0, 7.35), "b": Vector3(-32.0, 0.0, 7.35), "t": 0.06, "speed": 1.05, "body": PersonRig.Body.WOMAN, "shirt": "965c66"},
+		# Opposite side-street pedestrians strolling along east sidewalk
+		{"a": Vector3(x_opp + 0.95, 0.0, 4.5), "b": Vector3(x_opp + 0.95, 0.0, -34.0), "t": 0.21, "speed": 1.15, "body": PersonRig.Body.MAN, "shirt": "d4c8b4"},
+		{"a": Vector3(x_opp + 1.25, 0.0, -30.0), "b": Vector3(x_opp + 1.25, 0.0, 3.5), "t": 0.56, "speed": 1.02, "body": PersonRig.Body.WOMAN, "shirt": "486a82"},
+		# Opposite main-street sidewalk pedestrians (south side of road)
+		{"a": Vector3(-26.0, 0.0, z_opp + 1.05), "b": Vector3(7.5, 0.0, z_opp + 1.05), "t": 0.72, "speed": 1.10, "body": PersonRig.Body.MAN, "shirt": "c4ced8"},
+		{"a": Vector3(8.0, 0.0, z_opp + 1.35), "b": Vector3(-28.0, 0.0, z_opp + 1.35), "t": 0.35, "speed": 0.98, "body": PersonRig.Body.WOMAN, "shirt": "5b6c5e"},
 	]
-	for f in folks:
-		_spawn_pedestrian(parent, f.pos, f.rot, f.body, f.shirt, f.walking)
+	for p in patrol_specs:
+		var rig := _spawn_pedestrian(parent, p.a.lerp(p.b, p.t), 0.0, p.body, p.shirt, true)
+		var dir: Vector3 = (p.b - p.a).normalized()
+		rig.rotation.y = atan2(dir.x, dir.z)
+		_walking_peds.append({
+			"rig": rig,
+			"a": p.a,
+			"b": p.b,
+			"t": float(p.t),
+			"dir": 1.0,
+			"speed": float(p.speed) / maxf(0.1, p.a.distance_to(p.b)),
+		})
+
+	# Man browsing statically outside KEDAI RUNCIT
+	_spawn_pedestrian(parent, Vector3(-14.2, 0.0, 7.15), 2.90, PersonRig.Body.MAN, "2d4964", false)
 
 
-func _spawn_pedestrian(parent: Node3D, pos: Vector3, rot_y: float, body_kind: PersonRig.Body, shirt_tint: String, walking: bool) -> void:
+func _spawn_pedestrian(parent: Node3D, pos: Vector3, rot_y: float, body_kind: PersonRig.Body, shirt_tint: String, walking: bool) -> PersonRig:
 	var rig := PersonRig.new()
 	rig.body = body_kind
 	rig.position = pos
@@ -548,6 +732,28 @@ func _spawn_pedestrian(parent: Node3D, pos: Vector3, rot_y: float, body_kind: Pe
 	parent.add_child(rig)
 	rig.build(null, shirt_tint)
 	rig.pose(false, 0.016 if walking else 0.0)
+	return rig
+
+
+func _tick_pedestrians(dt: float) -> void:
+	for p in _walking_peds:
+		var rig: PersonRig = p.rig
+		if not is_instance_valid(rig):
+			continue
+		var next_t: float = float(p.t) + float(p.dir) * float(p.speed) * dt
+		if next_t >= 1.0:
+			next_t = 1.0
+			p.dir = -1.0
+		elif next_t <= 0.0:
+			next_t = 0.0
+			p.dir = 1.0
+		p.t = next_t
+		var a: Vector3 = p.a
+		var b: Vector3 = p.b
+		rig.position = a.lerp(b, next_t)
+		var heading := (b - a) * float(p.dir)
+		rig.rotation.y = atan2(heading.x, heading.z)
+		rig.pose(false, dt)
 
 
 func _build_street_furniture(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
@@ -590,10 +796,10 @@ func _build_side_street_continuation(parent: Node3D, m: Mats, cfg: Dictionary) -
 	var signs := ["sign_kedai_runcit.png", "sign_dobi.png", "sign_kedai_telefon.png", "sign_bakeri.png"]
 	for i in range(4):
 		var cz := z_start - 3.0 - i * 6.0
-		m.box(parent, Vector3(x1 - 4.5, 3.7, cz), Vector3(9.0, 7.4, 5.96), concrete_aged)
+		m.box(parent, Vector3(x1 - 4.5, 3.7, cz), Vector3(9.0, 7.4, 6.04), concrete_aged)
 		m.box(parent, Vector3(x1 + 0.12, 3.75, cz), Vector3(0.22, 0.88, 5.5), dark_metal)
 		var sq := m.quad(parent, Vector3(x1 + 0.24, 3.75, cz), Vector2(5.4, 0.82), m.sign_mat(signs[i % signs.size()], 0.72), false)
 		sq.rotation.y = PI * 0.5
 		m.box(parent, Vector3(x1 - 0.06, 1.55, cz), Vector3(0.22, 3.0, 5.1), shutter)
-		var eave := m.box(parent, Vector3(x1 - 1.2, 7.65, cz), Vector3(3.4, 0.16, 6.0), roof_red)
+		var eave := m.box(parent, Vector3(x1 - 1.2, 7.65, cz), Vector3(3.4, 0.16, 6.04), roof_red)
 		eave.rotation.z = -0.20
