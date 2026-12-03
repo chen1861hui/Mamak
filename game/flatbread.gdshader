@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://art/finishes/surface_gradient.gdshaderinc"
 
 uniform float toast : hint_range(0.0, 1.0);
 uniform float char_amount : hint_range(0.0, 1.0);
@@ -39,5 +40,8 @@ void fragment() {
 	vec3 toasted = mix(pale*(0.83+0.13*fine),baked,0.04+0.96*toast);
 	toasted *= 1.0 - side*(0.12+0.2*blisters) - flakes*0.09;
 	ALBEDO = mix(toasted, vec3(0.12,0.075,0.047)*(0.7+medium), char_amount);
-	ROUGHNESS = mix(0.44, 0.76, toast) + 0.07 * (medium - 0.5);
+	// Oil catches the raised flakes; the cooked blisters stay drier.
+	float lift = medium*0.0006 + blisters*0.00055 - flakes*0.00026;
+	NORMAL = height_normal(NORMAL,VERTEX,lift*(1.0-side));
+	ROUGHNESS = mix(0.44, 0.68, toast) + 0.09*blisters - 0.075*flakes;
 }

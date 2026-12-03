@@ -1,0 +1,9 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://art/print/counter_details.jpg" id="1"]
+
+[resource]
+albedo_texture = ExtResource("1")
+roughness = 0.94
+metallic_specular = 0.22
+texture_filter = 5

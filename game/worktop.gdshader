@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://art/finishes/surface_gradient.gdshaderinc"
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec2 quadrant;
 uniform float scale_m = 0.65;
@@ -24,9 +25,8 @@ void fragment() {
 		float film = (1.0-rim) * (0.52+0.38*wear.r);
 		sample_color *= mix(vec3(0.85,0.85,0.84),vec3(1.28,1.06,0.85),rim);
 		roughness += 0.13*rim - 0.13*film;
-	} else if (quadrant.x < 0.25 && quadrant.y > 0.25) {
-		sample_color = mix(vec3(0.34,0.36,0.36),sample_color,0.57);
-		roughness += 0.07 * (wear.r - 0.5);
+		float patina = dot(sample_color,vec3(0.30,0.59,0.11));
+		NORMAL = height_normal(NORMAL,VERTEX,patina*0.0009 + wear.g*0.00014);
 	}
 	ALBEDO = sample_color;
 	METALLIC = metallicity;

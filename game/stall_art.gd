@@ -12,6 +12,8 @@ var round_roti_mesh: ArrayMesh
 var plate_mesh: ArrayMesh
 
 func worktop(quadrant: Vector2, metal: float, rough: float, meters: float) -> ShaderMaterial:
+	if quadrant == Vector2(0, 0.5):
+		return Interior.brushed(metal, rough, meters)
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://worktop.gdshader")
 	mat.set_shader_parameter("atlas",ATLAS)
@@ -105,7 +107,8 @@ func build(stall: Node3D) -> Dictionary:
 	var forest := material("184943")
 	var cream := material("f1d69a")
 	var dark := material("262e2d")
-	var plaster := material("cfcbb8")
+	var plaster := Interior.finish(Interior.Finish.PLASTER)
+	Interior.station_metals(self)
 	var red := material("944734")
 	stall.add_child(daylight)
 	street = StreetScene.new()
@@ -122,13 +125,15 @@ func build(stall: Node3D) -> Dictionary:
 		body.rotation.y = PI
 		stations[spec[0]] = body
 		var work_y := 0.426 if spec[0]=="grill" else 0.48
-		box(body,Vector3(0,work_y,0),Vector3(2.04,0.04,1.14),steel)
+		Interior.mount(body, Interior.WORKTOP.instantiate(), Vector3(0,work_y,0))
 		if spec[0] == "grill":
 			box(body,Vector3(0,-0.028,0),Vector3(1.91,0.856,1.01),steel)
 			box(body,Vector3(0,-0.42,0),Vector3(1.79,0.151,0.92),dark)
 			box(body,Vector3(0,0.306,0.508),Vector3(1.87,0.186,0.012),tube)
+			Interior.mount(body, Interior.PANELS.instantiate(), Vector3(0,-0.025,-0.511), PI)
 		else:
 			Interior.mount(body, Interior.BENCH.instantiate(), Vector3(0,-0.5,0))
+			Interior.mount(body, Interior.CRATE.instantiate(), Vector3(-0.22,-0.49,0.16))
 		for side in [-1,1]:
 			var rim := disc(body,Vector3(0,work_y+0.006,side*.558),0.012,2.012,tube)
 			rim.rotation.z = PI/2
@@ -143,7 +148,7 @@ func build(stall: Node3D) -> Dictionary:
 	rolled.scale.y = 0.68
 	for n in range(12):
 		box(g,Vector3(-0.30+n*0.054,0.30,0.506),Vector3(0.032,0.083,0.005),dark)
-	box(g,Vector3(0,0.54,-0.53),Vector3(2.0,0.11,0.045),steel)
+	Interior.mount(g, Interior.SPLASHBACK.instantiate(), Vector3(0,0.54,-0.53))
 	for x in [-0.72,0.72]:
 		var bezel := disc(g,Vector3(x,0.32,0.51),0.061,0.025,steel)
 		bezel.rotation.x=PI/2
@@ -179,6 +184,8 @@ func build(stall: Node3D) -> Dictionary:
 		disc(prep,Vector3(x,0.755,-0.35),0.055,0.03,bottle,0.029)
 		disc(prep,Vector3(x,0.779,-0.35),0.030,0.025,material("78523a"))
 		disc(prep,Vector3(x,0.813,-0.35),0.019,0.05,bottle,0.005)
+		var band := Interior.OIL_BAND if x < 0.6 else Interior.GHEE_BAND
+		Interior.mount(prep,band.instantiate(),Vector3(x,0.565,-0.35))
 	var rack: Node3D = stations.plate
 	var stack := surface(rack,Vector3(0.45,0.546,-0.24),Vector3(0.47,0.092,0.47),"stack")
 	stack.add_to_group("counter_props")
@@ -199,12 +206,16 @@ func build(stall: Node3D) -> Dictionary:
 			Interior.dining(table, number, Layout.TABLE_SIZE)
 			continue
 		street.dress_exterior_table(table, number, spec.locked)
+		if spec.zone == "five_foot":
+			Interior.apply_finishes(table)
+			Interior.table_service(table,number,0.75*1.05-Layout.TABLE_SIZE.y/2)
 	return stations
 
 func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, _cream: Material, metal: Material, dark: Material, _steel: Material, _red: Material) -> void:
 	# Interior floor (+8mm above exterior paving to prevent z-fighting with five-foot way).
-	var tile := Interior.floor_finish()
+	var tile := Interior.finish(Interior.Finish.FLOOR)
 	box(stall, Vector3(0.0, -0.042, 1.68), Vector3(12.2, 0.10, 9.76), tile)
+	Interior.envelope(self, stall)
 	# Ground-floor structural walls (back wall split around back door, left party wall, right kitchen wall).
 	for w in Layout.WALLS:
 		var body := surface(stall, w[0], w[1], w[2])
@@ -225,16 +236,13 @@ func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, _cream
 	# Overhead lighting (ground-floor ceiling tubes).
 	for lz in [-1.0, 2.4, 5.2]:
 		for lx in [-2.6, 1.4, 4.6]:
-			var fixture := box(stall, Vector3(lx, 3.22, lz), Vector3(1.20, 0.05, 0.12), metal)
-			fixture.add_to_group("upper_storey")
-			var bulb := disc(stall, Vector3(lx, 3.17, lz), 0.022, 1.12, daylight.tube_glass)
-			bulb.rotation.z = PI / 2
-			bulb.add_to_group("upper_storey")
+			Interior.batten(self,stall,Vector3(lx,3.22,lz),metal,daylight.tube_glass)
 	for lpos in [Vector3(-2.1, 2.70, -0.8), Vector3(1.6, 2.70, -0.8), Vector3(-4.4, 2.70, 3.3), Vector3(0.5, 2.75, 3.2), Vector3(4.2, 2.75, 4.2)]:
 		var light := lamp(stall, lpos, Color("fff1d9") if lpos.z > 0 else Color("faf5e7"), 1.05, 6.6)
 		light.shadow_enabled = lpos.z < 0.0
 		light.shadow_bias = 0.03
 		light.light_size = 0.15
+		Interior.cook_light(light)
 		daylight.tubes.append(light)
 	# Keep exact neighbour wall colliders (visuals are rendered as 3D recessed shops by StreetExterior).
 	for nb in Layout.NEIGHBOURS:
