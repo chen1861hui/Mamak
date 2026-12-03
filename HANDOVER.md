@@ -1,123 +1,67 @@
-# Kedai Mamak 开发交接 · 2026-12-02（第二版）
+# Kedai Mamak 开发交接 · 2026-12-03（V3 街角店屋）
 
-**接手点：Windows 版已能单人或最多四人（房主加 3 位朋友）从采购一路玩到收档，第二天接着开。房主营业中途退出（存档退出、关窗或进程被杀）都能从同一刻继续，同一笔钱只收一次。下一步是请用户和朋友集中试玩，按手感调数值，再推进异地联机。** 用户希望开发者主动走完顾客、厨师、跑桌和收银各自的路线，把朝向、误触、提示、卡路等问题自行修好；会改变核心玩法的取舍再问。
+本版把 Codex 的室内和 Antigravity 的街景合到 `main`。Windows 试玩包支持单人到四人在同一间店从订货、做饼、跑桌一路做到收档。下一轮先和朋友集中试玩动线和忙闲节奏，再决定数值调整。
 
-## 游戏想带给玩家什么
-
-一到四个朋友各用一台电脑，在马来西亚街坊的一家独立 mamak 店屋里合伙开店。玩家忙起来会互相喊桌号、帮忙揉面、接走一张熟饼，收档后再决定把赚到的钱花在哪里。参考《Japanese Ramen Simulator》的协作与经营节奏；餐食、客制用语、街景、送货和成长路径围绕 mamak 设计。主平台是 Windows 桌面，手机适配可选。
-
-**长期经营流**：采购电脑买原料 → abang 开卡车把箱子送到门前 → 搬箱、备料 → 接客制单 → 做餐、交接、送桌 → 顾客走到柜台按单付款 → 收碗清桌 → 打烊结算、收纳冷藏品 → 第二天。前期凭记忆或小纸单，中后期买点餐平板；等级增加菜单、客流和可购买面积，门前可加雨棚或露天桌，第 3 天开放自由搬运。完整规则见 [README 的已确认设计](README.md#已确认的游戏设计)。
-
-## 现在打开能怎么玩
+## 本版打开能怎么玩
 
 | 环节 | 当前实机行为 |
 | --- | --- |
-| 开档 | 「第一天 · 从采购开始营业」。有存档时变成「继续营业 · 第 N 天 hh:mm · 钱箱 RM x」，下方可「放弃存档 · 重新从第一天开始」。「自由练习 · 铁板」仍无限面料、不存档。 |
-| 采购与送货 | 厨房左后角木桌上的采购电脑，E 订一箱面料（6 份 RM 4.80），屏幕显示余额和在途箱数，最多 4 箱在途。约 11 秒备货后蓝色小货车沿店后**后巷（Service Lane）**开来，穿黄衫的 abang 从后门外逐箱卸货，再开走；玩家可从厨房右后角**后门**走到后巷搬箱。 |
-| 搬箱与库存 | 面料箱可以搬起（走得慢一些）、放地上或台面、交给朋友。拿着箱子对准面料碗按 E 全部倒入，碗里面团球随存量显示。碗空时取料会提示去订货。 |
-| 开门 | 主街入口靠近收银柜台上方挂着 BUKA/TUTUP 挂牌，站在收银柜后侧（员工通道 `x=-5.35`）按 E 翻。翻到 BUKA 才来客。翻过之后 1.5 秒内再按无效，避免两人同时伸手把牌翻回去（四人测试里真的发生过）。 |
-| 店面与接单收款 | V3 街角两层店屋尽头铺位（室内 12.0 m × 9.6 m，主街 +Z 与支街 +X 两面方柱敞开，外围 L 形五脚基，左侧相邻 FARMASI / KEDAI RUNCIT 实墙；左侧沿墙由后向前依次为拉茶饮品台、咖喱展柜与 BAYAR 收银柜，背面保留 1.05 m 员工通道）。8 张可用餐桌（室内 01–06、五脚基 07–08），支街雨棚下预留 3 张未开放扩建桌（09–11，锁定）。客人从主街与支街两面进店，桌上有脏盘就在入口内侧等位，吃完留脏盘到 BAYAR 排队付款后从最近街道离店。坐标明细见 [art-direction/layout-v3.md](art-direction/layout-v3.md)。 |
-| 餐具与洗碗 | 盘叠有限（`PLATE_COUNT = 6`），可见盘数随库存增减；盘叠空了会提示去水槽洗盘（直接不带盘送饼仍允许）。脏盘子有明显油污，不能放回盘叠也不能装餐，可以手拿或暂放工作台。厨房右后角有水槽：拿脏盘按 E 放入，按键模式按 E 擦洗 3 次（含短暂间隔），手势模式按住左键左右来回擦洗（3 次 >40 px 换向），洗净按 E 取出干净盘子。水槽内的盘子和擦洗进度随存档与联机同步，朋友也能洗。 |
-| 客人耐心 | 第 1 天教学关闭，第 2 天起开启：门口等位 60 秒、入座待听单 45 秒、等餐（听单/记单/做餐共用）100 秒。等待中的客人头顶有绿→黄→红心情条（朋友同样可见）。已上餐或已在 BAYAR 排队的客人不会不付钱离开。超时客人按正常离店路线走出门、腾出桌位、从单夹撤单（再送该桌会被拒并提示），计入收档「流失」并向全员短提示；耐心值随客人存档与同步。 |
-| 收档 | 第一天 3 位教学客人，第 3 位进门后挂牌自动翻 TUTUP，最后一位离店即收档，时钟到 22:00。结算面板：服务人数、流失人数、营业额、采购支出、净额、钱箱、碗里/箱内/在途面料、盘叠干净/待洗脏盘、报废、台面剩余食物、桌上待收餐具、冷藏检查。 |
-| 第二天起 | 房主按「开第 2 天」，16:30 备料。钱、面料和店里物品都延续。客人约每 24 秒来一位，玩家自己翻 TUTUP 收档；22:00 自动停止接新客。 |
-| 结业 | 没有可卖的餐和原料、没有在途货和待收款，钱箱又不够订一箱时，弹出「经营结束」，只能放弃存档重开。结业状态会存档，重启游戏绕不过去。 |
-| 存档 | 只有房主（或单人）写盘：营业中每秒一次、每次操作后、按 Esc、点「存档并退出」或直接关窗都会写。先写临时文件再替换。朋友的电脑不写营业存档。 |
-| 联机 | 房主加最多 3 位朋友（2–4 号工位），局域网 IPv4 直连，UDP 27418，第 5 人收到“店里已满”。每台电脑在 `user://player.cfg` 存一个随机玩家 ID；断线或房主重启后，朋友按 ID 认回自己的工位和手上的东西（与加入先后无关），ID 随存档保存。每人头上有工位号、围裙颜色不同。房主有存档时按钮变成「多人开店 · 继续存档」。只有房主能开下一天。快照压缩后发送，不超出单个 UDP 包。 |
+| 店屋 | 两层店屋的转角铺位，室内 12.0 m × 9.6 m。主街（+Z）和支街（+X）两侧敞开，L 形五脚基连通两边。共 11 张桌，室内 01–06、五脚基 07–08 已开放，支街雨棚下的 09–11 为锁定扩建桌。客人从两街进来，吃完去 BAYAR 付款，再从最近的街道离开。尺寸、碰撞和路线以 [layout_v3.gd](game/layout_v3.gd) 和 [V3 坐标表](art-direction/layout-v3.md) 为准。 |
+| 采购与后门送货 | 开档有 RM 10.00，面料碗是空的。左后角采购电脑每次订一箱（6 份，RM 4.80）。abang 开蓝色货车沿后巷送到右后角的后门外，玩家搬箱倒入面料碗。 |
+| 挂牌与打烊 | 在收银柜后侧员工通道按 E 翻 BUKA/TUTUP，翻动后冷却 1.5 秒。第 1 天接待 3 位教学客人，第 3 位进门后自动翻 TUTUP，最后一位离店后结算。第 2 天起约每 24 秒来一位，可提前翻牌停止接客，22:00 自动停接新客。 |
+| 出餐与洗盘 | 绿色盘叠起始有 6 个干净盘。客人吃完会留油污脏盘，清掉后桌子才能再坐人。拿脏盘到右后角水槽，按 E 放入，按键模式再按 E 擦洗 3 次，或按住左键左右来回擦洗，最后按 E 取出。洗净后可装盘或补回盘叠，也可以直接送饼。盘数、水槽和擦洗进度随营业状态同步与存档。 |
+| 客人耐心 | 第 2 天起开启。门口等位 60 秒、入座待听单 45 秒、等餐 100 秒。等候时头顶心情条由绿转黄再转红。超时客人会离店、释放桌位、撤掉纸单并计入结算的流失人数。已上餐或排队付款的客人会完成交易。 |
+| 四人联机 | 房主加最多 3 位朋友，局域网 IPv4、ENet、默认 UDP 27418。每台电脑的 `user://player.cfg` 保存随机玩家令牌，房主存档也记录令牌和工位。朋友重连时按令牌找回原工位和手持物。第 5 人会见到店满提示。只有房主写营业存档和开下一天。 |
+| 存档 | V3 使用 `SAVE_VERSION = 2`。遇到旧版店面存档，开档菜单明确提示重新从第一天开档。营业中会定期自动写盘，房主可用 Esc「存档并退出」后从「多人开店 · 继续存档」重开。 |
 
-厨房操作仍是**每位玩家二选一**（按键 E 揉、甩、翻 / 鼠标手势），教学长提示每种操作模式在本机只显示一次。普通工作台没有用途标签；面团可以 Q 拿起换台继续揉；熟饼可以直接拿走、放台面交接或装盘。厨师面朝客席，收银屏朝店员，顾客在柜台另一侧付款。
+每位玩家可单独选择按键或鼠标手势。两张工作台均可揉面与交接，Q 能拿起揉到一半的面团并保留折数。操作表、教学和营业细节见 [README](README.md)。
 
-## 本轮替用户定下的规则和数值
+## 美术进度与文件分工
 
-用户已确认按以下设定继续，集中试玩后再调。所有数值集中在 [service.gd](game/service.gd) 顶部、[delivery.gd](game/delivery.gd) 顶部和 [stall_daylight.gd](game/stall_daylight.gd)。
+| 范围 | 负责人和修改入口 |
+| --- | --- |
+| 地面层室内 | Codex 维护 [game/art/](game/art/)、[stall_art.gd](game/stall_art.gd) 的室内分支及圆饼、折饼模型。室内 01–06 使用不锈钢桌和红绿塑料椅，水磨石地面、浅绿墙砖、铁板、菜单灯箱、饮品台、咖喱展柜和收银屏都已接入。素材见 [室内 CREDITS](game/art/CREDITS.md)。 |
+| 街景与照明 | Antigravity 维护 [game/street/](game/street/)、[stall_daylight.gd](game/stall_daylight.gd)、[street_preview.gd](qa/street_preview.gd) 和 [stall_art.gd](game/stall_art.gd) 中的外部装饰调用。最终版采用奶油色（`#f6f1e0`）外墙、绿色（`#227a46`）腰线及浅灰和奶油色邻店。邻店立体收银台、五脚基柱脚与护墙、侧挂招牌、垃圾桶、通勤摩托和远处公寓已合入，HDRI 和全局照明随时间变化。素材见 [街景 CREDITS](game/street/CREDITS.md)。 |
+| 现用人物与写实人物 | 顾客、abang 和多人替身现用 Quaternius CC0 低多边形人物，通过 [person_rig.gd](game/art/person_rig.gd) 复用站、走、坐等姿势。写实 MakeHuman/MPFB 人物仍在 `people` 分支打磨，等用户确认后再接入游戏。 |
+| 共享布局与逻辑 | 主线统筹维护 [layout_v3.gd](game/layout_v3.gd)、[布局说明](art-direction/layout-v3.md)、[stall.gd](game/stall.gd)、[service.gd](game/service.gd)、[shift_network.gd](game/shift_network.gd) 与 [回归脚本](qa/regress.ps1)。需要调整碰撞、桌号或路线时，先在共享布局里对齐，再同步室内外外观。 |
 
-| 项目 | 当前值 | 位置 |
-| --- | --- | --- |
-| 第一天教学客人 | 3 位；前一位上餐后约 5 秒下一位进门 | `TUTORIAL_GUESTS`、`TUTORIAL_GAP` |
-| 起始钱箱 / roti 售价 | RM 10.00 / RM 2.00 | `START_WALLET_SEN`、`PRICE_SEN` |
-| 一箱面料 | 6 份 RM 4.80，在途上限 4 箱 | `CRATE_PORTIONS`、`CRATE_PRICE_SEN`、`MAX_IN_TRANSIT` |
-| 送货节奏 | 备货 11 秒 + 开车 4.5 秒，每箱卸货 3 秒 | `LEAD_TIME`、`DRIVE_TIME`、`CRATE_CYCLE` |
-| 用餐时长 | 6 秒 | `EAT_TIME` |
-| 干净盘子总数 | 6 个；用完需在水槽洗脏盘（按键 3 次 E / 手势 3 次横向换向） | `PLATE_COUNT`、`dishwash.gd` |
-| 客人耐心（第 2 天起） | 门口等位 60 秒 / 待听单 45 秒 / 等餐 100 秒；第 1 天关闭 | `PATIENCE_QUEUE`、`PATIENCE_GREET`、`PATIENCE_FOOD` |
-| 第二天起来客间隔 | 约 24 秒，门口有人等位时不再来新客 | `NORMAL_GAP` |
-| 营业时钟 | 每秒 0.8 游戏分钟（16:30–22:00 约 7 分钟）；自由练习仍是每秒 3 分钟 | `BUSINESS_MINUTES_PER_SECOND` |
-| 收盘规则 | 桌上有餐具的桌不让入座 | `table_free()` |
-| 单人续玩多人存档 | 2–4 号工位手上的东西放回工作台；用「多人开店」续玩则留给各自的朋友 | `_stash_friend_stations()` |
+## Windows 发行包和本次验证
 
-第一天按这些值结束时：钱箱 RM 11.20，碗里剩 3 份。
+下载本地 [KedaiMamak-Windows.zip](build/KedaiMamak-Windows.zip)，解压后运行 `KedaiMamak.exe`。压缩包包含同目录下的 `KedaiMamak.exe`、`KedaiMamak.pck`、`Godot-Licenses.txt`，三项均与 build 中的文件逐字节核对。Godot 4.7.2 标准版 Windows x64，渲染方式为 Forward+。本机没有导出模板，沿用了现有 4.7.2 发行 EXE，重新导出 PCK。
 
-## 本次交付
+- ZIP 大小与 SHA-256：80475433 字节，SHA-256 为 `9c0472dd662fa8837befa9539f1acce8a24a61e92586209e287367a1621ef92e`。
+- 源码回归：49 组、722 项检查通过，0 项失败，`ALL GREEN`。见 [源码日志](build/regress-source.log)。
+- PCK 回归：49 组、722 项检查通过，0 项失败，`ALL GREEN`。见 [发行日志](build/regress-release.log)。
+- EXE 启动：使用临时存档，无头启动 300 帧后正常退出，日志中未见脚本错误。见 [启动日志](build/release-smoke.log)。
+- 非无头实机抽查：在最终外墙调色前的合并版 `ed47ebd` 上，RTX 5060 Ti、Vulkan Forward+，街景脚本在 1664×936 下每个机位采样 30 帧。19:00 街角 5.45 ms（183.3 FPS），19:00 铁板 5.56 ms（179.8 FPS）。见 [街景预览日志](build/street-preview.log)。
 
-[Windows 试玩包](build/KedaiMamak-Windows.zip)（约 40 MB）含 KedaiMamak.exe、新导出的 KedaiMamak.pck 和 Godot-Licenses.txt，已逐个比对包内文件与 build 目录一致，SHA-256 `C01523AFB47D897B3B4736ADF7A3B093DB7D2AD61E53A5316E45C3D2B2A98969`。EXE 就是 4.7.2 的 Windows release 模板（未嵌入 PCK、未改资源），本机用户目录没有装导出模板，所以这次只重新导出了 PCK（`--export-pack`）；装好模板后可照常整包导出。发行 EXE 在本机 RTX 5060 Ti 上启动无报错。build 目录由 Git 忽略，换电脑时复制整个 ZIP。
+回归包含练习和三条出餐路线、完整营业日、限额和结业、洗盘、客人流失、双街动线、正常退出与强退恢复，以及同机 ENet 实时联机。四名玩家完成营业，验证房主重启、朋友逆序重连、工位和手持物恢复、第 5 人被拒、房主开第 2 天。实体多机和跨家庭网络仍待实测。
 
-## 本次实际验证了什么
+下列截图都取自 `ed47ebd`。最终外墙与邻店配色修订随 `bbfbef3` 合入，待恢复窗口模式测试后再补拍和重测帧率。
 
-全部由 [qa/regress.ps1](qa/regress.ps1) 一键跑完：源码工程与导出的 PCK 各 38 项、全部通过，结果见 [build/regress-source.log](build/regress-source.log) 和 [build/regress-release.log](build/regress-release.log)。测试脚本只通过玩家输入行事：站位、看向目标、按 E/Q；自动驾驶逻辑见 [qa/autopilot.gd](qa/autopilot.gd)。
+- 街景：[街角黄昏](build/street-corner-dusk.png)、[街角夜景](build/street-corner-night.png)、[支街](build/side-street.png)、[五脚基](build/five-foot-way.png)。
+- 店内：[夜间铁板](build/interior-griddle-night.png)、[黄昏收银](build/interior-cashier-dusk.png)。
+- 营业：[采购电脑](build/purchase-computer.jpg)、[后巷卸货](build/abang-delivery.jpg)、[搬箱](build/carry-crate-to-bowl.jpg)、[料碗](build/bowl-stocked.jpg)、[挂牌](build/sign-buka.jpg)、[打烊结算](build/closing-count.jpg)。
 
-1. **原有回归**：自由练习（揉、甩、翻、搬半揉面团、烧焦报废、暂停冻结翻面）和三种出餐路线（装盘、直接拿饼、先拿饼后装盘），现在都先走一遍采购送货再开门。收银侧限制、侧墙员工通道、送错桌保留饼都仍通过。
-2. **单人完整营业日**：订货扣钱 → 卡车和 abang 出现 → 箱子落在门口 → 搬箱倒碗 → 翻 BUKA → 3 位客人（中途有客人因两桌都有空盘在门口等，HUD 提示收盘）→ 收档 22:00、结算面板 → 开第 2 天，钱和面料延续 → 第二天连续来客 → 翻 TUTUP 后无新客、送走最后一位后收档。账目恒等：钱箱 = 起始 − 采购 + 营业额；买到的每份面料要么用掉要么还在库存。
-3. **退出重开矩阵（每项两个独立进程）**：在「面团揉到一半」「饼只熟一面」「客人在 BAYAR 待付款」「已付款未离店」「货在途」「abang 卸货中」「箱子在门口」「刚倒进面料碗」八个时刻走「存档并退出」，再开新进程继续。逐项核对：每件物品 ID、种类、位置、朝向、折数、回弹计时、箱内份数；铁板两面火候和当前面；客人阶段、桌号、单号、位置；卡车阶段与计时；钱箱、营业额、采购额、面料碗、在途数、手持物。重开后同一团面从第 1 折继续到第 2 折；第二面继续变熟而第一面不变；待付款的客人只收一次，再按收银机无效；已付款的客人不再收钱、继续走出门；在途货到达不再扣钱。每项都继续玩到收档，3 位客人各付一次。
-4. **强退**：在其中五个时刻直接杀进程（不走存档退出）。重开后最多回退约 1 秒，与钱有关的事件（付款、订货）在发生的那一帧就落盘，没有重复收款或重复扣款。
-5. **边界**：挂牌刚翻过时再按不会翻回去；钱不够时第三箱拒单并提示；在途货让店免于结业；卖光、无货、无待收款、钱不够 → 结业面板且只能重开，结业状态已存盘；有客人待付款时不判结业。
-6. **四人联机（同机五个独立进程，ENet 实时）**：房主和 3 号工位管前台（采购、搬箱、开门、听单、夹单、拿盘到出餐台装盘、送桌、收桌、收款），2、4 号工位做饼（取料、揉面、甩饼、煎、放出餐台）。三位朋友依次分到 2/3/4 号。第一位客人付款后，房主在 2、4 号手里各拿着面团时「存档并退出」；朋友们断线等待；房主**新开进程**看到「继续营业」和「多人开店 · 继续存档」，开房后钱箱、流水、客人和各工位手持物都恢复。朋友们**按相反顺序**重连，仍各自认回原工位和手上的面团，每人都看得见另外三人。第五个进程尝试加入，被告知店里已满。四人做完剩下的客人，3 位各付一次；朋友们看到同样的结算，只有房主能开第 2 天，全员随之进入第 2 天。两个前台各订了一箱，当天采购 RM 9.60、钱箱 RM 6.40；试玩时订货前请看采购电脑上的在途箱数。
-7. **实机渲染截图**（非无头模式）：[采购电脑](build/purchase-computer.jpg)、[abang 卸货](build/abang-delivery.jpg)、[搬箱到面料碗](build/carry-crate-to-bowl.jpg)、[碗里有料](build/bowl-stocked.jpg)、[BUKA 挂牌](build/sign-buka.jpg)、[第 1 天结算](build/closing-count.jpg)。截图后把挂牌从门口中间挪到收银通道上方，原位置从柜台后只能看到侧面。
+`build/` 由 Git 忽略，换电脑时请复制 ZIP。源码打开 [project.godot](game/project.godot) 后按 F5。下面从仓库根目录执行，`MAMAK_SAVE` 可为手动验证指定临时存档。
 
-**没有验证的**：两台实体电脑、跨家庭网络、四人负载；人手操作的手感（以上都是脚本按真实输入完成，节奏与真人不同）；营业日的完整灯光过渡只在截图里抽查。
+```powershell
+$godot = "$env:TEMP\mamak-godot-4.7.2\Godot_v4.7.2-stable_win64_console.exe"
+& $godot --headless --path game --import
+powershell -ExecutionPolicy Bypass -File qa\regress.ps1 -Godot $godot -Log build\regress-source.log
+& $godot --headless --path game --export-pack "Windows Desktop" ..\build\KedaiMamak.pck
+powershell -ExecutionPolicy Bypass -File qa\regress.ps1 -Godot $godot -Pack build\KedaiMamak.pck -Log build\regress-release.log
+```
 
-## 这一版最值得和朋友一起试的场景
+## 和朋友优先试什么
 
-1. **两人分工的第一天**：一人前台、一人厨房，从订货开始。看等货的十几秒是否无聊、搬箱是否顺手、谁去收盘谁去收款会不会撞车。
-2. **房主中途拔线**：第二位客人点完单、朋友手里拿着面团时，房主 Esc →「存档并退出」，再重开「多人开店 · 继续存档」。朋友重新加入后看看是否觉得“接着干”而不是“重来”。
-3. **第二天自己决定收档**：客流不停，挂牌由收银的人翻。试试 22:00 前提前收档，看结算的面料和钱是否符合直觉。
-4. **故意出错**：煎焦几张、送错桌、让空盘堆着，看提示是否清楚、客人等位是否明显。
-5. **四人开店**：两人轮流做饼、一人跑桌、一人收银兼翻牌。看出餐台和收银口会不会挤、是否需要更多桌位或更快的客流，以及会不会有人重复订货。
-
-请重点反馈：第一天 3 位客人是否合适、7 分钟一天是否太快、RM 10 / RM 4.80 / RM 2.00 的松紧、挂牌和采购电脑的位置。
+1. 四人跑第 1 天。两人轮流做饼，一人跑桌收盘，一人采购和收银。留意后门搬箱、五脚基跑桌、出餐台拿放和柜台翻牌时是否互相挡路。
+2. 第 2 天故意积几只脏盘，让一桌等餐。在心情条变红时分人洗盘、补餐和收款，核对顾客离店后纸单是否撤走、结算的流失人数是否正确。
+3. 房主在朋友手持面团、另一个人正洗盘时存档退出。重开后让朋友换顺序加入，确认原工位、手持物和洗盘进度接得上。
+4. 第 2 天提前挂 TUTUP，送走最后一位客人再核对钱箱、剩余面料、盘子和在途货。记录第一天 3 位客人、第二天客流、等候时长及现有价格是否合适。
 
 ## 下一次从哪里开工
 
-1. 按集中试玩的反馈调上表数值和挂牌、电脑、水槽位置。
-2. 异地组队：EOS 房间码是候选，Steam 好友邀请留待发行接入。
-3. 菜单成长（roti telur 和客制单）、员工、机器（含洗碗机）与扩建。
-
-已知小事：T 键（调试用跳一小时）在营业日也生效，可能直接跳到 22:00 收档；人物仍是简化模型，客人不与玩家互相避让（只有碰撞体阻挡）。
-
-## 工程与复测
-
-Godot 4.7.2 标准版，Windows x64，Forward+。打开 [project.godot](game/project.godot) 按 F5，主场景 [stall.tscn](game/stall.tscn)。代码已推到 GitHub：https://github.com/chen1861hui/Mamak（`main` 分支，不含 build 目录）。
-
-| 入口 | 接手时重点看 |
-| --- | --- |
-| [stall.gd](game/stall.gd) | 玩家输入、物品拿放与搬箱、火候、HUD、结算面板；`capture_state()`/`apply_shared()`/`restore_state()` 同时服务磁盘存档和网络快照。 |
-| [service.gd](game/service.gd) | 营业日的一切：钱箱、采购、面料碗、挂牌、客人调度、单夹、收银排队、收档、结业，以及可调数值。替代了旧的 first_order.gd。 |
-| [diner.gd](game/diner.gd)、[delivery.gd](game/delivery.gd) | 单个客人的状态、走位与耐心计时；货车与 abang 的动画完全由（阶段, 计时, 箱数, 落点）推出，所以存档和快照只存这几个数。 |
-| [layout_v3.gd](game/layout_v3.gd)、[layout-v3.md](art-direction/layout-v3.md) | V3 街角店屋单一坐标真源（12.0 m × 9.6 m 室内、方柱、五脚基、后门/后巷、01–08 可用桌、09–11 锁定雨棚扩建桌、双街入口与路线）与美术对接坐标表。 |
-| [dishwash.gd](game/dishwash.gd)、[guest_mood.gd](game/guest_mood.gd) | 右后角水槽模型与洗盘状态、脏盘油污外观、盘叠数量显示；等待客人头顶绿→黄→红心情条。 |
-| [shift_network.gd](game/shift_network.gd) | 2–4 号工位（`stations`）、按玩家 ID 认回工位、房主检查触点和物品 ID 后以该工位身份执行互动（含洗盘）；端口默认 UDP 27418，可通过 `MAMAK_PORT` 覆盖；快照 = `capture_state()` + 各人视角/在线/翻面动画，ZSTD 压缩后按工位发出。 |
-| [prep_dough.gd](game/prep_dough.gd)、[shift_worker.gd](game/shift_worker.gd) | 面团折数与回弹；工位手持物（含面料箱份数）。 |
-| [stall_art.gd](game/stall_art.gd)、[stall_daylight.gd](game/stall_daylight.gd) | V3 街角店屋占位建筑几何、左墙展柜、11 张桌与随时间变化的照明。 |
-
-存档文件：`%APPDATA%\Godot\app_userdata\Kedai Mamak · 铁板试做\business-save.txt`（可读文本，`SAVE_VERSION = 2`）。因店面改为 V3 街角店屋布局，旧布局（`SAVE_VERSION = 1`）的存档会被明确拒绝并提示从第一天重新开档。测试用 `MAMAK_SAVE` 环境变量把存档指到别处，不会碰到玩家的存档。
-
-```powershell
-# 从项目根目录；-Godot 指向本机控制台版编辑器（本机：$env:TEMP\mamak-godot-4.7.2\Godot_v4.7.2-stable_win64_console.exe）
-godot --headless --path game --import
-powershell -ExecutionPolicy Bypass -File qa\regress.ps1 -Port 27419 -Log build\regress-source.log
-godot --headless --path game --export-pack "Windows Desktop" ..\build\KedaiMamak.pck   # 装了导出模板可改用 --export-release ... ..\build\KedaiMamak.exe
-powershell -ExecutionPolicy Bypass -File qa\regress.ps1 -Port 27419 -Pack build\KedaiMamak.pck -Log build\regress-release.log
-```
-
-单项也可直接跑：`qa/stall_smoke.gd`（练习与出餐，`--order`、`--bare`、`--plate-later`）、`qa/business_smoke.gd`（`--day`、`--limits`、`--plates`、`--patience`、`--layout`、`--stop=<时刻>` 后接 `--resume=<时刻>`，含 `sink_half` 水槽洗到一半与 `patience_low` 客人耐心即将耗尽，加 `--crash` 改为杀进程）、`qa/coop_smoke.gd`（`--host --phase=1`、`--guest`、`--host --phase=2`，共享 `MAMAK_COOP_QA` 目录，可用 `MAMAK_PORT` 指定端口）、`qa/layout_shots.gd`（非无头俯视/街角截图，设 `MAMAK_SHOTS`）、`qa/business_shots.gd`（非无头截图，设 `MAMAK_SHOTS`）。
-
-## 场景美术更新
-
-V3 街角店屋的室内已接入 [资产库](game/art/LIBRARY.md)。厨师从铁板前能看见折叠 roti 的焦斑、薄刃木柄铲和客席。备料台换成开架不锈钢台与有内腔的面碗，六个面球按库存显隐。出餐台用绿边搪瓷盘，洗盘后补回原来的盘叠。桌 01–06 使用红绿塑料椅、不锈钢桌和调味架；左墙依次是茶桶、咖喱展柜、面向员工的收银屏，上方设置菜单灯箱和足球电视。吊扇、灯管和浅绿墙砖见 [interior.gd](game/art/interior.gd)，工位与铁板见 [stall_art.gd](game/stall_art.gd)。
-
-顾客、送货 abang 和多人替身共用 [人物骨架](game/art/person_rig.gd)。顾客按存档中的编号选择外观，站、走、坐沿用原接口。六个外部模型的作者、下载页与 CC0 许可见 [CREDITS.md](game/art/CREDITS.md)。本次装修范围止于地面层室内，室外街景与全局光照由外景分支负责。
-
-同机位营业日对照保存在本工作树的 `shots/before-v3/` 和 `shots/after-v3/`，由 `qa/business_shots.gd` 实机拍摄。[补拍脚本](tools/art/interior_views.gd) 通过实际营业流程夹单、翻饼、等客付款，暂停在对应时刻拍摄黄昏铁板、出餐口看客席、20:45 纸单、收银员看向付款顾客四张图，输出在 `shots/after-v3/interior/`。九张独立[资产画廊截图](shots/gallery/)随分支提交。
-
-Windows Forward+ 导出的 PCK 为 5,302,236 字节（5.06 MiB）。在 RTX 5060 Ti 上用该 PCK 从工位看客席，1280×720，关闭垂直同步，16:30 和 20:45 各采样 240 帧，均约 180 fps；95% 帧耗时分别在 5.73 和 5.70 毫秒以内。
-
-完整源码回归使用 UDP 27420，49 组、722 项检查通过，结果为 `ALL GREEN`。日志为本工作树的 `build/regress-interior.log`。
+1. 先在不同实体电脑上完成一次局域网试玩，收集后门、跑桌、洗盘、收银的操作反馈，再定节奏和数值。
+2. 等用户确认 `people` 分支的写实人物后，再验证替换模型的尺寸、坐姿、围裙识别和联机替身。
+3. 异地联机继续评估 EOS 房间码。之后推进 roti telur 与客制单、员工、洗碗机和可购买的扩建座位。
