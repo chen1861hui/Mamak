@@ -453,17 +453,39 @@ func finish_order(bare := false):
 	await aim(till.global_position+Vector3.UP*0.42)
 	check(scene._tag()=="till","checkout accessible from front for signage")
 	await use_key(KEY_E)
-	check(scene.service.revenue_sen==0 and guest().stage==Stage.PAYMENT,"customer side cannot settle the receipt")
+	check(scene.service.revenue_sen==0 and not scene.service.is_sale_active() and guest().stage==Stage.PAYMENT,"customer side cannot settle the receipt")
 	scene.player.position=Layout.TILL_STAND
 	await aim(till.to_global(Vector3(0,0.79,0)))
-	check(scene._tag()=="till" and scene.prompt.text.contains("RM 2.00"),"register screen offers payment on staff side")
+	check(scene._tag()=="till" and scene.prompt.text.contains("RM 2.00") and scene.prompt.text.contains("排队 1"),"register screen offers payment and queue count on staff side")
+	check(scene.service.receipt.text.contains("#001") and scene.service.receipt.text.contains("Roti kosong") and scene.service.receipt.text.contains("RM 2.00"),"in-world POS screen shows ticket, line item and total")
 	if "--cashier-photo" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
 		check(root.get_texture().get_image().save_jpg(OS.get_environment("MAMAK_SHOTS").path_join("checkout.jpg"),0.93)==OK,"cashier view captured")
 	check(not is_instance_valid(dish) if bare else dish.get_meta("item")=="dirty","table retains only a dirty plate that was actually used")
+	# Open POS in gesture mode, test mouse-button change tray + over-change correction + exact confirm.
 	await use_key(KEY_E)
+	check(scene.service.is_sale_active() and scene.pos_ui.is_open(),"pressing E on till opens POS overlay")
+	check(scene.tips.has_section_key("shown","cashier_mouse"),"gesture-mode cashier tutorial recorded once")
+	for i in range(15): await physics_frame
+	check(scene.service.drawer_node.position.z < scene.service.DRAWER_CLOSED_Z - 0.06,"cash drawer opens for cash sale")
+	# Guest #001 tenders RM 5.00 for RM 2.00 -> RM 3.00 change due. Click RM 5.00 (over-change), confirm refused, undo, then exact RM 3.00.
+	scene.pos_ui.denom_buttons[500].pressed.emit()
+	await physics_frame
+	scene.pos_ui.confirm_button.pressed.emit()
+	await physics_frame
+	check(scene.service.is_sale_active() and scene.service.revenue_sen==0 and scene.service.active_sale.feedback.contains("多了"),"over-change refused in gesture mode until corrected")
+	scene.pos_ui.undo_button.pressed.emit()
+	await physics_frame
+	for _c in range(3):
+		scene.pos_ui.denom_buttons[100].pressed.emit()
+		await physics_frame
+	scene.pos_ui.confirm_button.pressed.emit()
+	await physics_frame
+	await physics_frame
+	check(not scene.pos_ui.is_open() and scene.service.revenue_sen==200,"exact change closes sale and charges once")
+	check(scene.service.slip_anim_left>0.0 and guest().thanks_label.visible,"receipt slip pops and guest says Terima kasih")
 	await use_key(KEY_E)
-	check(scene.service.revenue_sen==200,"exactly one receipt paid")
+	check(scene.service.revenue_sen==200,"pressing till again after sale takes nothing")
 	for i in range(600):
 		if scene.service.closed: break
 		await physics_frame

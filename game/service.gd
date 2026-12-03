@@ -23,6 +23,13 @@ const OPEN_MINUTE := 16*60 + 30
 const CLOSING_MINUTE := 22*60
 const TILL_SPOT := Layout.TILL_SPOT
 const TILL_QUEUE_STEP := Layout.TILL_QUEUE_STEP
+const CHANGE_DENOMS := [10, 20, 50, 100, 500, 1000]
+const SALE_TIME_LIMIT := 25.0
+const DRAWER_CLOSED_Z := -0.04
+const DRAWER_OPEN_Z := -0.23
+const SLIP_REST_Y := 0.072
+const SLIP_POP_Y := 0.145
+const SLIP_ANIM_DURATION := 1.6
 
 var shop
 var art
@@ -55,10 +62,22 @@ var ticket: StaticBody3D
 var ticket_cards: Array[Node3D] = []
 var clipped_orders: Array = []
 var till: StaticBody3D
+var qr_stand: StaticBody3D
 var sign_board: StaticBody3D
 var computer: StaticBody3D
 var screen_text: Label3D
 var receipt: Label3D
+var customer_display: Label3D
+var drawer_node: Node3D
+var receipt_slip_node: Node3D
+var qr_led_mat: StandardMaterial3D
+var queue_marker_mat: StandardMaterial3D
+var active_sale: Dictionary = {}
+var drawer_open_amount := 0.0
+var drawer_pulse_left := 0.0
+var slip_anim_left := 0.0
+var qr_flash_left := 0.0
+var sale_seq := 0
 
 func build(owner_shop, shop_art, grill: Node3D) -> void:
 	shop = owner_shop
@@ -75,36 +94,133 @@ func build(owner_shop, shop_art, grill: Node3D) -> void:
 	for y in [-0.32,0.37]:
 		art.box(till,Vector3(0,y,0.318),Vector3(1.22,0.013,0.006),art.material("c2a36a",0.4,0.40))
 	art.sign_text(till,Vector3(0,0.062,0.322),"BAYAR",0.0037,Color("f3e2b9"))
-	var drawer = art.box(till,Vector3(0,0.561,-0.04),Vector3(0.49,0.112,0.34),charcoal)
-	art.box(drawer,Vector3(0,0,-0.171),Vector3(0.43,0.062,0.006),steel)
-	art.box(drawer,Vector3(0,0.014,-0.178),Vector3(0.115,0.011,0.015),charcoal)
+	drawer_node = Node3D.new()
+	drawer_node.name = "CashDrawer"
+	drawer_node.position = Vector3(0,0.561,DRAWER_CLOSED_Z)
+	till.add_child(drawer_node)
+	art.box(drawer_node,Vector3.ZERO,Vector3(0.49,0.112,0.34),charcoal)
+	art.box(drawer_node,Vector3(0,0,-0.171),Vector3(0.43,0.062,0.006),steel)
+	art.box(drawer_node,Vector3(0,0.014,-0.178),Vector3(0.115,0.011,0.015),charcoal)
+	# Visible note/coin tray slots inside the drawer when slid open toward staff.
+	var tray_div: Material = art.material("222725",0.05,0.6)
+	for dx in [-0.15, -0.05, 0.05, 0.15]:
+		art.box(drawer_node,Vector3(dx,0.058,-0.02),Vector3(0.012,0.018,0.26),tray_div)
+	art.box(drawer_node,Vector3(-0.10,0.060,-0.06),Vector3(0.075,0.008,0.12),art.material("3c77b8")) # RM1 blue
+	art.box(drawer_node,Vector3(0.0,0.060,-0.06),Vector3(0.075,0.008,0.12),art.material("3d8f58")) # RM5 green
+	art.box(drawer_node,Vector3(0.10,0.060,-0.06),Vector3(0.075,0.008,0.12),art.material("c94a3f")) # RM10 red
 	var printer = art.box(till,Vector3(0.427,0.578,0.024),Vector3(0.155,0.129,0.183),charcoal)
 	art.box(printer,Vector3(0,0.065,-0.031),Vector3(0.102,0.004,0.013),steel)
-	var slip = art.box(printer,Vector3(0,0.084,-0.029),Vector3(0.084,0.038,0.002),art.material("ede5cf"))
-	slip.rotation.x = -0.24
+	receipt_slip_node = Node3D.new()
+	receipt_slip_node.name = "ReceiptSlip"
+	receipt_slip_node.position = Vector3(0,SLIP_REST_Y,-0.029)
+	receipt_slip_node.rotation.x = -0.20
+	printer.add_child(receipt_slip_node)
+	var slip_paper := StandardMaterial3D.new()
+	slip_paper.albedo_color = Color("f4ecd6")
+	slip_paper.roughness = 0.85
+	art.box(receipt_slip_node,Vector3(0,0.032,0),Vector3(0.084,0.078,0.002),slip_paper)
+	var ink_bar: Material = art.material("353835",0.0,0.9)
+	for ly in [0.056, 0.044, 0.032, 0.018]:
+		art.box(receipt_slip_node,Vector3(0,ly,-0.002),Vector3(0.060,0.004,0.001),ink_bar)
+	receipt_slip_node.scale = Vector3(1.0, 0.28, 1.0)
 	art.box(till,Vector3(0,0.49,0),Vector3(1.30,0.045,0.70),steel)
 	art.box(till,Vector3(0,0.626,0.05),Vector3(0.145,0.025,0.13),charcoal)
-	art.box(till,Vector3(0,0.64,0),Vector3(0.065,0.20,0.07),steel)
-	var display = art.box(till,Vector3(0,0.79,0),Vector3(0.47,0.26,0.055),green)
+	art.box(till,Vector3(0,0.64,0),Vector3(0.065,0.22,0.07),steel)
+	var display = art.box(till,Vector3(0,0.83,0),Vector3(0.54,0.34,0.055),green)
 	var screen_hit := CollisionShape3D.new()
 	var screen_box := BoxShape3D.new()
-	screen_box.size = Vector3(0.47,0.26,0.08)
+	screen_box.size = Vector3(0.54,0.34,0.08)
 	screen_hit.shape = screen_box
 	till.add_child(screen_hit)
 	screen_hit.position = display.position
-	art.sign_text(display,Vector3(0,0,0.032),"BAYAR",0.0012,Color("fbe7ba"))
-	var screen = art.box(display,Vector3(0,0,-0.032),Vector3(0.42,0.21,0.012),art.material("213830"))
-	receipt = art.sign_text(screen,Vector3(0,0,-0.008),"RESIT",0.00082,Color("cde9cf"))
+	art.sign_text(display,Vector3(0,0.085,0.032),"BAYAR",0.00105,Color("fbe7ba"))
+	customer_display = art.sign_text(display,Vector3(0,-0.035,0.032),"SELAMAT DATANG",0.00072,Color("a9f0c0"))
+	customer_display.shaded = false
+	var screen_mat := StandardMaterial3D.new()
+	screen_mat.albedo_color = Color("142a24")
+	screen_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var screen = art.box(display,Vector3(0,0,-0.032),Vector3(0.49,0.29,0.012),screen_mat)
+	receipt = art.sign_text(screen,Vector3(0,0,-0.008),"POS BAYAR",0.00046,Color("d8f3dc"))
 	receipt.rotation.y = PI
+	receipt.shaded = false
+	receipt.double_sided = false
 	var keypad = art.box(till,Vector3(0,0.529,-0.254),Vector3(0.36,0.038,0.151),charcoal)
 	for row in range(3):
 		for col in range(8):
 			var key_tint: Material = green if col == 7 else steel
 			art.box(keypad,Vector3(-0.145+col*0.041,0.021,-0.046+row*0.043),Vector3(0.032,0.012,0.029),key_tint)
+	_build_qr_stand(charcoal)
+	_build_queue_marker()
 	_build_ticket_rail(grill,steel,green)
 	_build_sign(steel)
 	_build_computer(steel)
 	refresh()
+
+func _build_qr_stand(charcoal: Material) -> void:
+	# DuitNow-style e-wallet QR stand on the till countertop, clear of the centre display.
+	qr_stand = art.surface(till,Vector3(-0.44,0.61,0.12),Vector3(0.18,0.24,0.14),"qr_stand")
+	var pink: Material = art.material("d12b6b",0.05,0.38)
+	var white := StandardMaterial3D.new()
+	white.albedo_color = Color("f8f5ef")
+	white.roughness = 0.45
+	var black := StandardMaterial3D.new()
+	black.albedo_color = Color("181c1a")
+	black.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	art.box(qr_stand,Vector3(0,-0.092,0),Vector3(0.15,0.018,0.10),charcoal)
+	var plaque = art.box(qr_stand,Vector3(0,0.01,0),Vector3(0.135,0.185,0.014),pink)
+	plaque.rotation.x = -0.14
+	for side in [-1, 1]:
+		var face_z: float = side * 0.008
+		art.box(plaque,Vector3(0,-0.012,face_z),Vector3(0.108,0.118,0.002),white)
+		var hdr: Label3D = art.sign_text(plaque,Vector3(0,0.068,face_z + side*0.002),"QR PAY",0.00042,Color("fff7e6"))
+		hdr.rotation.y = PI if side < 0 else 0.0
+		hdr.shaded = false
+		hdr.double_sided = false
+		# Deterministic 5x5 QR finder/data squares.
+		var pattern := [
+			[1,1,0,1,1],
+			[1,0,1,0,1],
+			[0,1,1,1,0],
+			[1,0,0,1,1],
+			[1,1,1,0,1],
+		]
+		for r in range(5):
+			for c in range(5):
+				if pattern[r][c] == 1:
+					var qx := -0.036 + c * 0.018
+					var qy := 0.024 - r * 0.018
+					art.box(plaque,Vector3(qx,qy,face_z + side*0.0018),Vector3(0.014,0.014,0.001),black)
+	qr_led_mat = StandardMaterial3D.new()
+	qr_led_mat.albedo_color = Color("2b5248")
+	qr_led_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	art.box(plaque,Vector3(0,0.095,0),Vector3(0.125,0.012,0.016),qr_led_mat)
+
+func _build_queue_marker() -> void:
+	# Non-colliding floor marker at the front of the BAYAR queue + subtle lane spots behind.
+	var marker := Node3D.new()
+	marker.name = "TillQueueMarker"
+	marker.position = Vector3(TILL_SPOT.x, 0.011, TILL_SPOT.z)
+	add_child(marker)
+	var mat_base := StandardMaterial3D.new()
+	mat_base.albedo_color = Color("1b3d34")
+	mat_base.roughness = 0.78
+	art.box(marker,Vector3.ZERO,Vector3(0.76,0.004,0.76),mat_base)
+	queue_marker_mat = StandardMaterial3D.new()
+	queue_marker_mat.albedo_color = Color("d8b25c")
+	queue_marker_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# Front bar facing till (-X edge) and side trim.
+	art.box(marker,Vector3(-0.35,0.0025,0),Vector3(0.06,0.003,0.76),queue_marker_mat)
+	for side in [-1, 1]:
+		art.box(marker,Vector3(0,0.0025,side*0.365),Vector3(0.76,0.003,0.03),queue_marker_mat)
+	var floor_lbl: Label3D = art.sign_text(marker,Vector3(0.04,0.006,0),"BAYAR\n排队首格",0.00145,Color("f7ecd0"))
+	floor_lbl.rotation = Vector3(-PI/2, -PI/2, 0)
+	floor_lbl.shaded = false
+	var step_mat := StandardMaterial3D.new()
+	step_mat.albedo_color = Color("b6995a")
+	step_mat.roughness = 0.7
+	for idx in [1, 2]:
+		var offset: Vector3 = TILL_QUEUE_STEP * idx
+		art.box(marker,Vector3(offset.x,0.001,offset.z),Vector3(0.46,0.003,0.045),step_mat)
 
 func _build_ticket_rail(grill: Node3D, steel: Material, green: Material) -> void:
 	var width := 1.96
@@ -192,14 +308,69 @@ func tick(dt: float) -> void:
 		_arrivals(dt)
 	for g in guests.duplicate():
 		_tick_guest(g,dt)
+	_tick_sale(dt)
+	advance_till_visuals(dt)
 	if opened_today and not open and guests.is_empty():
 		_close_day()
 	elif out_of_business():
 		bankrupt = true
 		open = false
+		active_sale = {}
 		summary = _summary()
 		announce("店铺经营结束。")
 	refresh()
+
+func _tick_sale(dt: float) -> void:
+	if active_sale.is_empty():
+		return
+	var g = guest_by_uid(int(active_sale.get("guest_uid", 0)))
+	if g == null or g.stage != Diner.Stage.PAYMENT or g.paid:
+		active_sale = {}
+		return
+	var limit := float(active_sale.get("time_limit", 0.0))
+	if active_sale.get("method", "") == "cash" and limit > 0.0:
+		active_sale.elapsed = float(active_sale.get("elapsed", 0.0)) + dt
+		if active_sale.elapsed >= limit:
+			var owner_station: int = int(active_sale.get("station", 1))
+			active_sale = {}
+			shop.tell_station(owner_station, "找零超时，本次收银已取消，请重新按 E 开始。")
+			shop.save_now = true
+
+func advance_till_visuals(dt: float) -> void:
+	if drawer_pulse_left > 0.0:
+		drawer_pulse_left = maxf(0.0, drawer_pulse_left - dt)
+	if slip_anim_left > 0.0:
+		slip_anim_left = maxf(0.0, slip_anim_left - dt)
+	if qr_flash_left > 0.0:
+		qr_flash_left = maxf(0.0, qr_flash_left - dt)
+	var cash_open: bool = (not active_sale.is_empty() and str(active_sale.get("method", "")) == "cash") or drawer_pulse_left > 0.0
+	var target_open := 1.0 if cash_open else 0.0
+	var rate := 8.0 if target_open > drawer_open_amount else 6.5
+	drawer_open_amount = move_toward(drawer_open_amount, target_open, dt * rate)
+	if drawer_node:
+		drawer_node.position.z = lerpf(DRAWER_CLOSED_Z, DRAWER_OPEN_Z, drawer_open_amount)
+	if receipt_slip_node:
+		if slip_anim_left > 0.0:
+			var progress := 1.0 - slip_anim_left / SLIP_ANIM_DURATION
+			var lift := 1.0
+			if progress < 0.22:
+				lift = progress / 0.22
+			elif progress > 0.75:
+				lift = maxf(0.0, (1.0 - progress) / 0.25)
+			receipt_slip_node.position.y = lerpf(SLIP_REST_Y, SLIP_POP_Y, lift)
+			receipt_slip_node.scale.y = lerpf(0.28, 1.0, lift)
+		else:
+			receipt_slip_node.position.y = SLIP_REST_Y
+			receipt_slip_node.scale.y = 0.28
+	if qr_led_mat:
+		if qr_flash_left > 0.0:
+			qr_led_mat.albedo_color = Color("3be86c")
+		elif not active_sale.is_empty() and str(active_sale.get("method", "")) == "ewallet":
+			qr_led_mat.albedo_color = Color("ff4f9a")
+		else:
+			qr_led_mat.albedo_color = Color("2b5248")
+	if queue_marker_mat:
+		queue_marker_mat.albedo_color = Color("5fe086") if _paying_guest() != null else Color("d8b25c")
 
 func past_closing() -> bool:
 	var minute: float = art.daylight.minutes
@@ -335,18 +506,24 @@ func _tick_guest(g, dt: float) -> void:
 		Diner.Stage.WALK_TO_TILL:
 			if g.walk(dt):
 				g.stage = Diner.Stage.PAYMENT
-				g.settle(-PI/2)
+				g.settle(_till_yaw(g))
 		Diner.Stage.PAYMENT:
 			var spot := _till_spot(g)
 			if not g.position.is_equal_approx(spot):
 				g.path = [spot]
 				if g.walk(dt):
-					g.settle(-PI/2)
+					g.settle(_till_yaw(g))
+			else:
+				var want_yaw := _till_yaw(g)
+				if absf(angle_difference(g.rotation.y, want_yaw)) > 0.02:
+					g.settle(want_yaw)
 		Diner.Stage.LEAVING:
+			g.tick_thanks(dt)
 			if g.walk(dt):
 				guests.erase(g)
 				g.queue_free()
 				return
+	g.tick_thanks(dt)
 	var limit := stage_patience(g)
 	g.patience_limit = limit
 	if limit > 0.0:
@@ -367,6 +544,28 @@ func _till_rank(g) -> int:
 
 func _till_spot(g) -> Vector3:
 	return TILL_SPOT + TILL_QUEUE_STEP*_till_rank(g)
+
+func _till_yaw(g) -> float:
+	return -PI/2 if _till_rank(g) == 0 else 0.0
+
+func till_queue() -> Array:
+	var list := []
+	for g in guests:
+		if g.stage in [Diner.Stage.WALK_TO_TILL, Diner.Stage.PAYMENT]:
+			list.append(g)
+	list.sort_custom(func(a, b): return a.till_turn < b.till_turn)
+	return list
+
+func till_waiting_guests() -> Array:
+	var list := []
+	for g in guests:
+		if g.stage == Diner.Stage.PAYMENT:
+			list.append(g)
+	list.sort_custom(func(a, b): return a.till_turn < b.till_turn)
+	return list
+
+func waiting_at_till_count() -> int:
+	return till_waiting_guests().size()
 
 func _close_day() -> void:
 	closed = true
@@ -408,6 +607,10 @@ func start_next_day() -> void:
 	paid_today = 0
 	walked_out = 0
 	lost_at_open = shop.lost
+	active_sale = {}
+	drawer_pulse_left = 0.0
+	slip_anim_left = 0.0
+	qr_flash_left = 0.0
 	summary = {}
 	art.daylight.set_minutes(OPEN_MINUTE)
 	refresh()
@@ -530,31 +733,281 @@ func at_register(viewpoint: Vector3) -> bool:
 
 func _paying_guest():
 	for g in guests:
-		if g.stage == Diner.Stage.PAYMENT and _till_rank(g) == 0 and g.position.is_equal_approx(_till_spot(g)):
+		if g.stage == Diner.Stage.PAYMENT and not g.paid and _till_rank(g) == 0 and g.position.is_equal_approx(_till_spot(g)):
 			return g
 	return null
 
-func till_prompt(viewpoint: Vector3) -> String:
-	if not at_register(viewpoint):
-		return "BAYAR · 顾客付款区　｜　绕到屏幕和按键一侧收银"
-	var g = _paying_guest()
-	if g:
-		return "E 按 #%03d · %02d 桌单据收 RM %.2f" % [g.number,g.table,PRICE_SEN/100.0]
-	return "收银位 · 等待客人付款"
+# ---- cashier / POS logic (host-authoritative; callable by players or NPC staff) ----
 
-func collect(viewpoint: Vector3) -> String:
-	if not at_register(viewpoint):
-		return ""
+func payment_plan_for(g) -> Dictionary:
+	var total_sen := PRICE_SEN
+	var items := [{"name": "Roti kosong", "qty": 1, "unit_sen": PRICE_SEN}]
+	# Deterministic mix of cash and e-wallet decided by host from guest ticket number:
+	# odd tickets (#001, #003, ...) pay cash; even tickets (#002, #004, ...) pay e-wallet.
+	var method := "ewallet" if (g.number % 2 == 0) else "cash"
+	var tendered_sen := total_sen
+	if method == "cash":
+		var cash_index := int(maxi(0, g.number - 1) / 2)
+		var tenders := [500, 1000, 250, 300, 220, 550]
+		tendered_sen = tenders[cash_index % tenders.size()]
+		if tendered_sen < total_sen:
+			tendered_sen = int(ceili(float(total_sen) / 500.0)) * 500
+	return {
+		"items": items,
+		"total_sen": total_sen,
+		"method": method,
+		"tendered_sen": tendered_sen,
+		"change_due_sen": maxi(0, tendered_sen - total_sen),
+	}
+
+static func make_change_denoms(amount_sen: int) -> Array[int]:
+	var result: Array[int] = []
+	var rem := amount_sen
+	for i in range(CHANGE_DENOMS.size() - 1, -1, -1):
+		var denom: int = CHANGE_DENOMS[i]
+		while rem >= denom:
+			result.append(denom)
+			rem -= denom
+	return result
+
+func is_sale_active() -> bool:
+	return not active_sale.is_empty()
+
+func sale_owner_station() -> int:
+	return int(active_sale.get("station", 0)) if not active_sale.is_empty() else 0
+
+func is_till_busy_for(station: int) -> bool:
+	return not active_sale.is_empty() and int(active_sale.get("station", 0)) != station
+
+func _change_feedback(given_sen: int, due_sen: int) -> String:
+	var diff := given_sen - due_sen
+	if diff < 0:
+		return "还差 RM %.2f" % (-diff / 100.0)
+	if diff > 0:
+		return "多找了 RM %.2f · 请撤回或清零" % (diff / 100.0)
+	return "找零正好 · 按 E / 点击确认结账"
+
+func start_sale(station := 1, viewpoint := Vector3.INF) -> Dictionary:
+	if viewpoint != Vector3.INF and not at_register(viewpoint):
+		return {"ok": false, "reason": "wrong_side", "message": ""}
+	if closed or bankrupt:
+		return {"ok": false, "reason": "closed", "message": ""}
+	if is_sale_active():
+		if sale_owner_station() != station:
+			var owner := sale_owner_station()
+			var who := "%d 号工位" % owner if owner > 0 else "收银员"
+			return {"ok": false, "reason": "busy", "message": "收银中（%s正在结账）。" % who}
+		return {"ok": true, "sale": active_sale.duplicate(true), "message": ""}
 	var g = _paying_guest()
 	if g == null:
-		return "柜台暂无待结单据。"
-	wallet_sen += PRICE_SEN
-	revenue_sen += PRICE_SEN
+		return {"ok": false, "reason": "no_guest", "message": "柜台暂无待结单据。"}
+	var plan := payment_plan_for(g)
+	var is_cash: bool = plan.method == "cash"
+	active_sale = {
+		"guest_uid": g.uid,
+		"station": station,
+		"ticket_no": g.number,
+		"table": g.table,
+		"items": plan.items,
+		"total_sen": int(plan.total_sen),
+		"method": str(plan.method),
+		"tendered_sen": int(plan.tendered_sen),
+		"change_due_sen": int(plan.change_due_sen),
+		"change_given_sen": 0,
+		"change_stack": [],
+		"elapsed": 0.0,
+		"time_limit": SALE_TIME_LIMIT if is_cash else 0.0,
+		"feedback": _change_feedback(0, int(plan.change_due_sen)) if is_cash else "请扫描柜台 QR 立牌完成电子钱包收款",
+		"qr_scanned": false,
+	}
+	if shop:
+		shop.save_now = true
+	refresh()
+	return {"ok": true, "sale": active_sale.duplicate(true), "message": ""}
+
+func give_change(amount_sen: int, station := 1) -> Dictionary:
+	if not is_sale_active():
+		return {"ok": false, "reason": "no_sale", "message": "当前没有进行中的收银。"}
+	if sale_owner_station() != station:
+		return {"ok": false, "reason": "busy", "message": "收银中。"}
+	if str(active_sale.get("method", "")) != "cash":
+		return {"ok": false, "reason": "not_cash", "message": "该笔为电子钱包，无需找零。"}
+	if amount_sen not in CHANGE_DENOMS:
+		return {"ok": false, "reason": "bad_denom", "message": "无效面额。"}
+	var given := int(active_sale.get("change_given_sen", 0))
+	if given + amount_sen > 5000:
+		return {"ok": false, "reason": "cap", "message": "找零金额过高，请先撤回或清零。"}
+	var stack: Array = active_sale.get("change_stack", [])
+	stack.append(amount_sen)
+	active_sale.change_stack = stack
+	active_sale.change_given_sen = given + amount_sen
+	var due := int(active_sale.get("change_due_sen", 0))
+	active_sale.feedback = _change_feedback(active_sale.change_given_sen, due)
+	if shop:
+		shop.save_now = true
+	refresh()
+	return {
+		"ok": true,
+		"change_given_sen": int(active_sale.change_given_sen),
+		"change_due_sen": due,
+		"diff_sen": int(active_sale.change_given_sen) - due,
+		"feedback": str(active_sale.feedback),
+	}
+
+func undo_change(station := 1) -> Dictionary:
+	if not is_sale_active() or sale_owner_station() != station or str(active_sale.get("method", "")) != "cash":
+		return {"ok": false, "message": ""}
+	var stack: Array = active_sale.get("change_stack", [])
+	if not stack.is_empty():
+		var last := int(stack.pop_back())
+		active_sale.change_stack = stack
+		active_sale.change_given_sen = maxi(0, int(active_sale.get("change_given_sen", 0)) - last)
+	var due := int(active_sale.get("change_due_sen", 0))
+	active_sale.feedback = _change_feedback(int(active_sale.change_given_sen), due)
+	if shop:
+		shop.save_now = true
+	refresh()
+	return {
+		"ok": true,
+		"change_given_sen": int(active_sale.change_given_sen),
+		"change_due_sen": due,
+		"diff_sen": int(active_sale.change_given_sen) - due,
+		"feedback": str(active_sale.feedback),
+	}
+
+func clear_change(station := 1) -> Dictionary:
+	if not is_sale_active() or sale_owner_station() != station or str(active_sale.get("method", "")) != "cash":
+		return {"ok": false, "message": ""}
+	active_sale.change_stack = []
+	active_sale.change_given_sen = 0
+	var due := int(active_sale.get("change_due_sen", 0))
+	active_sale.feedback = _change_feedback(0, due)
+	if shop:
+		shop.save_now = true
+	refresh()
+	return {
+		"ok": true,
+		"change_given_sen": 0,
+		"change_due_sen": due,
+		"diff_sen": -due,
+		"feedback": str(active_sale.feedback),
+	}
+
+func scan_qr(station := 1) -> Dictionary:
+	if not is_sale_active():
+		return {"ok": false, "reason": "no_sale", "message": "当前没有进行中的收银。"}
+	if sale_owner_station() != station:
+		return {"ok": false, "reason": "busy", "message": "收银中。"}
+	if str(active_sale.get("method", "")) != "ewallet":
+		return {"ok": false, "reason": "not_ewallet", "message": "这位客人付现金，请从钱箱找零。"}
+	active_sale.qr_scanned = true
+	return complete_sale(station)
+
+func complete_sale(station := 1) -> Dictionary:
+	if not is_sale_active():
+		return {"ok": false, "reason": "no_sale", "message": "当前没有进行中的收银。"}
+	if sale_owner_station() != station:
+		var owner := sale_owner_station()
+		var who := "%d 号工位" % owner if owner > 0 else "收银员"
+		return {"ok": false, "reason": "busy", "message": "收银中（%s正在结账）。" % who}
+	var g = guest_by_uid(int(active_sale.get("guest_uid", 0)))
+	if g == null or g.stage != Diner.Stage.PAYMENT or g.paid:
+		active_sale = {}
+		refresh()
+		return {"ok": false, "reason": "already_paid", "message": "该单据已结清。"}
+	var method := str(active_sale.get("method", "cash"))
+	if method == "cash":
+		var given := int(active_sale.get("change_given_sen", 0))
+		var due := int(active_sale.get("change_due_sen", 0))
+		var diff := given - due
+		if diff < 0:
+			var under_msg := "找零少了 RM %.2f，请补足后再确认。" % (-diff / 100.0)
+			active_sale.feedback = under_msg
+			refresh()
+			return {"ok": false, "reason": "under_change", "diff_sen": diff, "message": under_msg}
+		if diff > 0:
+			var over_msg := "找零多了 RM %.2f，请撤回或清零后再确认。" % (diff / 100.0)
+			active_sale.feedback = over_msg
+			refresh()
+			return {"ok": false, "reason": "over_change", "diff_sen": diff, "message": over_msg}
+	elif method == "ewallet":
+		active_sale.qr_scanned = true
+		qr_flash_left = 1.2
+	var total_sen := int(active_sale.get("total_sen", PRICE_SEN))
+	g.paid = true
+	wallet_sen += total_sen
+	revenue_sen += total_sen
 	paid_today += 1
+	g.say_thanks()
 	g.stage = Diner.Stage.LEAVING
 	g.path = Layout.TILL_EXIT_PATH.duplicate()
+	active_sale = {}
+	sale_seq += 1
+	slip_anim_left = SLIP_ANIM_DURATION
+	drawer_pulse_left = 0.55 if method == "cash" else 0.40
+	if shop:
+		shop.save_now = true
 	refresh()
-	return "#%03d · %02d 桌已付款 · +RM %.2f" % [g.number,g.table,PRICE_SEN/100.0]
+	var method_cn := "扫码" if method == "ewallet" else "现金"
+	var msg := "#%03d · %02d 桌已付款（%s）· +RM %.2f · 客人：「Terima kasih!」" % [g.number, g.table, method_cn, total_sen / 100.0]
+	return {
+		"ok": true,
+		"total_sen": total_sen,
+		"method": method,
+		"guest_uid": g.uid,
+		"ticket_no": g.number,
+		"message": msg,
+	}
+
+func cancel_sale(station := 1, reason := "") -> Dictionary:
+	if not is_sale_active():
+		return {"ok": false, "message": ""}
+	if station != -1 and sale_owner_station() != station:
+		return {"ok": false, "reason": "busy", "message": "收银中。"}
+	active_sale = {}
+	if shop:
+		shop.save_now = true
+	refresh()
+	return {"ok": true, "message": reason}
+
+func till_prompt(viewpoint: Vector3, station := 1) -> String:
+	var waiting := waiting_at_till_count()
+	if not at_register(viewpoint):
+		if waiting > 0:
+			return "BAYAR · 顾客付款区（排队 %d 人）　｜　绕到屏幕和按键一侧收银" % waiting
+		return "BAYAR · 顾客付款区　｜　绕到屏幕和按键一侧收银"
+	if is_till_busy_for(station):
+		var owner := sale_owner_station()
+		var who := "%d 号工位" % owner if owner > 0 else "收银员"
+		return "收银中 · %s正在为 #%03d 结账（排队 %d 人）" % [who, int(active_sale.get("ticket_no", 0)), waiting]
+	if is_sale_active() and sale_owner_station() == station:
+		return "收银中 · #%03d · %02d 桌（RM %.2f）" % [int(active_sale.ticket_no), int(active_sale.table), int(active_sale.total_sen) / 100.0]
+	var g = _paying_guest()
+	if g:
+		var plan := payment_plan_for(g)
+		var mode_tag := "电子钱包 QR" if plan.method == "ewallet" else "现金"
+		return "E 收银 #%03d · %02d 桌（RM %.2f · %s）｜ 排队 %d 人" % [g.number, g.table, plan.total_sen / 100.0, mode_tag, waiting]
+	var coming := till_queue().size()
+	if coming > 0:
+		return "收银位 · %d 位客人正走向柜台" % coming
+	return "收银位 · 暂无排队"
+
+func qr_prompt(viewpoint: Vector3, station := 1) -> String:
+	if not at_register(viewpoint):
+		return "BAYAR · DuitNow QR 立牌　｜　绕到收银台内侧操作"
+	if is_till_busy_for(station):
+		return "收银中 · 其他同事正在使用柜台"
+	var g = _paying_guest()
+	if g == null:
+		return "DuitNow QR 立牌 · 暂无待结客人"
+	var plan := payment_plan_for(g)
+	if plan.method == "ewallet":
+		return "E 扫码立牌 (QR) 收款 · #%03d（RM %.2f）｜ 排队 %d 人" % [g.number, plan.total_sen / 100.0, waiting_at_till_count()]
+	return "这位客人（#%03d）付现金 · 按 E 打开收银台找零" % g.number
+
+func collect(viewpoint: Vector3, station := 1) -> String:
+	var res := start_sale(station, viewpoint)
+	return str(res.get("message", ""))
 
 func pour_crate(portions: int) -> String:
 	bowl_stock += portions
@@ -591,7 +1044,11 @@ func _guest_line(g) -> String:
 		Diner.Stage.COOKING: return "#%03d · 做一份 roti kosong，送到 %02d 桌" % [g.number,g.table]
 		Diner.Stage.EATING: return "%02d 桌正在用餐" % g.table
 		Diner.Stage.WALK_TO_TILL: return "%02d 桌的客人走向 BAYAR" % g.table
-		Diner.Stage.PAYMENT: return "柜台待收 RM %.2f · 到屏幕和按键一侧按 E" % (PRICE_SEN/100.0)
+		Diner.Stage.PAYMENT:
+			var waiting := waiting_at_till_count()
+			if is_sale_active():
+				return "收银中 · #%03d（%02d 桌 · RM %.2f）｜ 排队 %d 人" % [int(active_sale.ticket_no), int(active_sale.table), int(active_sale.total_sen) / 100.0, waiting]
+			return "柜台 %d 人排队待收 RM %.2f · 到屏幕一侧按 E" % [maxi(1, waiting), PRICE_SEN/100.0]
 		Diner.Stage.LEAVING: return "已结账 · 客人正在离店" if g.table > 0 else "客人已离开"
 	return ""
 
@@ -645,11 +1102,65 @@ func refresh() -> void:
 		var word: Label3D = sign_board.get_node(side)
 		word.text = "BUKA" if open else "TUTUP"
 		word.modulate = Color("2f6b3f") if open else Color("a33a2c")
-	var paying = _paying_guest()
-	receipt.text = "RESIT  %03d\nRM %.2f" % [paying.number,PRICE_SEN/100.0] if paying else "RESIT"
+	_refresh_pos_screen()
 	screen_text.text = "BEKALAN  ·  LORI ABANG\nTepung roti  %d bola\nRM %.2f / kotak\n\nBaki      RM %.2f\nDalam jalan   %d kotak" % [CRATE_PORTIONS,CRATE_PRICE_SEN/100.0,wallet_sen/100.0,delivery.in_transit()]
 	shop.show_bowl(bowl_stock)
 	shop.show_stack(plate_stock)
+
+func _refresh_pos_screen() -> void:
+	var waiting_list := till_waiting_guests()
+	var queue_all := till_queue()
+	var paying = _paying_guest()
+	var lines := PackedStringArray()
+	if is_sale_active():
+		var owner := sale_owner_station()
+		var hdr := "POS BAYAR · 收银中 (%d号)" % owner if owner > 0 else "POS BAYAR · 收银中"
+		lines.append(hdr)
+		lines.append("#%03d  T%02d" % [int(active_sale.ticket_no), int(active_sale.table)])
+		for it in active_sale.get("items", []):
+			lines.append("%s x%d  RM %.2f" % [str(it.name), int(it.qty), int(it.unit_sen) * int(it.qty) / 100.0])
+		lines.append("TOTAL        RM %.2f" % (int(active_sale.total_sen) / 100.0))
+		if str(active_sale.method) == "cash":
+			lines.append("TUNAI RM %.2f | BAKI RM %.2f" % [int(active_sale.tendered_sen) / 100.0, int(active_sale.change_due_sen) / 100.0])
+		else:
+			lines.append("E-WALLET QR · SCAN")
+	elif paying:
+		var plan := payment_plan_for(paying)
+		lines.append("POS BAYAR  |  排队 %d" % waiting_list.size())
+		lines.append("#%03d  T%02d" % [paying.number, paying.table])
+		for it in plan.items:
+			lines.append("%s x%d  RM %.2f" % [str(it.name), int(it.qty), int(it.unit_sen) * int(it.qty) / 100.0])
+		lines.append("TOTAL        RM %.2f" % (int(plan.total_sen) / 100.0))
+		lines.append("PAY: %s" % ("E-WALLET QR" if plan.method == "ewallet" else "TUNAI (CASH)"))
+	else:
+		lines.append("POS BAYAR  |  排队 %d" % waiting_list.size())
+		lines.append("TIADA BIL")
+		lines.append("等待客人付款")
+	var next_tags := PackedStringArray()
+	var front_uid: int = int(active_sale.guest_uid) if is_sale_active() else (paying.uid if paying else -1)
+	for qg in queue_all:
+		if qg.uid == front_uid:
+			continue
+		next_tags.append("#%03d T%02d" % [qg.number, qg.table])
+		if next_tags.size() >= 3:
+			break
+	if not next_tags.is_empty():
+		lines.append("NEXT: " + ", ".join(next_tags))
+	receipt.text = "\n".join(lines)
+	if customer_display:
+		if slip_anim_left > 0.0 and not is_sale_active():
+			customer_display.text = "TERIMA KASIH!"
+			customer_display.modulate = Color("7ef2a0")
+		elif is_sale_active():
+			var c_mode := "SCAN QR" if str(active_sale.method) == "ewallet" else "RM %.2f" % (int(active_sale.total_sen) / 100.0)
+			customer_display.text = "#%03d  %s" % [int(active_sale.ticket_no), c_mode]
+			customer_display.modulate = Color("fbe7ba")
+		elif paying:
+			customer_display.text = "#%03d  RM %.2f" % [paying.number, PRICE_SEN / 100.0]
+			customer_display.modulate = Color("fbe7ba")
+		else:
+			customer_display.text = "SELAMAT DATANG"
+			customer_display.modulate = Color("a9f0c0")
 
 # ---- persistence and replication ----
 
@@ -661,7 +1172,9 @@ func capture() -> Dictionary:
 		"ticket_no":next_ticket,"uid":next_uid,"turns":till_turns,"arrival":arrival_timer,
 		"wallet":wallet_sen,"revenue":revenue_sen,"spend":spend_sen,"paid":paid_today,"walked_out":walked_out,"lost_at_open":lost_at_open,
 		"bowl":bowl_stock,"plates":plate_stock,"closed":closed,"bankrupt":bankrupt,"summary":summary,"guests":crowd,
-		"clipped_orders":clipped_orders.duplicate(),"delivery":delivery.capture()}
+		"clipped_orders":clipped_orders.duplicate(),"delivery":delivery.capture(),
+		"active_sale":active_sale.duplicate(true),"drawer_pulse":drawer_pulse_left,"slip_anim":slip_anim_left,
+		"qr_flash":qr_flash_left,"sale_seq":sale_seq}
 
 func apply(state: Dictionary, animate_dt := 0.0) -> void:
 	day = state.day
@@ -703,4 +1216,14 @@ func apply(state: Dictionary, animate_dt := 0.0) -> void:
 			if g.stage == Diner.Stage.COOKING:
 				clipped_orders.append(g.uid)
 	delivery.apply(state.delivery)
+	var saved_sale = state.get("active_sale", {})
+	active_sale = saved_sale.duplicate(true) if saved_sale is Dictionary else {}
+	drawer_pulse_left = float(state.get("drawer_pulse", 0.0))
+	slip_anim_left = float(state.get("slip_anim", 0.0))
+	qr_flash_left = float(state.get("qr_flash", 0.0))
+	sale_seq = int(state.get("sale_seq", 0))
+	if not active_sale.is_empty():
+		var sale_guest = guest_by_uid(int(active_sale.get("guest_uid", 0)))
+		if sale_guest == null or sale_guest.stage != Diner.Stage.PAYMENT or sale_guest.paid:
+			active_sale = {}
 	refresh()

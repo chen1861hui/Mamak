@@ -49,7 +49,7 @@ const TILL_POS := Vector3(-4.48, 0.49, 4.75)
 const TILL_SIZE := Vector3(1.30, 0.98, 0.70)
 const TILL_STAND := Vector3(-5.35, 0.87, 4.75)
 const TILL_SPOT := Vector3(-3.55, 0.0, 4.75)
-const TILL_QUEUE_STEP := Vector3(0.75, 0.0, 0.0)
+const TILL_QUEUE_STEP := Vector3(0.0, 0.0, -0.78)
 const SIGN_POS := Vector3(-5.05, 2.15, 6.28)
 const SIGN_STAND := Vector3(-5.35, 0.87, 5.20)
 const DRINKS_BAR_POS := Vector3(-4.48, 0.49, 0.85)
@@ -209,7 +209,9 @@ static func is_locked_table(number: int) -> bool:
 
 static func path_to_till(table_number: int, till_spot: Vector3) -> Array:
 	var route: Array = TABLES[table_number].from_seat.duplicate()
-	route.append(Vector3(till_spot.x, 0.0, 5.65))
+	var lane_x := till_spot.x + 0.55
+	route.append(Vector3(lane_x, 0.0, 5.65))
+	route.append(Vector3(lane_x, 0.0, till_spot.z))
 	route.append(till_spot)
 	return route
 

@@ -6,6 +6,7 @@ const Diner = preload("res://diner.gd")
 const Dishwash = preload("res://dishwash.gd")
 const Layout = preload("res://layout_v3.gd")
 const GrillSlot = preload("res://grill_slot.gd")
+const PosOverlay = preload("res://ui/pos.gd")
 const READY := 4.0
 const BURN := 11.0
 const REACH := 3.2
@@ -110,6 +111,9 @@ var summary_title := Label.new()
 var summary_text := Label.new()
 var next_day := Button.new()
 var summary_quit := Button.new()
+var pos_ui: PosOverlay
+var pos_was_open := false
+var pos_tip_text := ""
 
 func _ready() -> void:
 	if OS.get_environment("MAMAK_SAVE") != "":
@@ -192,6 +196,9 @@ func _build_hud() -> void:
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = Color("e5b552")
 	meter.add_theme_stylebox_override("fill",fill)
+	pos_ui = PosOverlay.new()
+	ui.add_child(pos_ui)
+	pos_ui.action_requested.connect(_on_pos_action)
 	_build_summary(ui)
 	ui.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -337,6 +344,82 @@ func _start_shift(with_order: bool) -> void:
 func _summary_active() -> bool:
 	return service != null and (service.closed or service.bankrupt)
 
+func local_station() -> int:
+	return network.my_station if network.is_guest() else local_worker.station
+
+func _pos_active() -> bool:
+	return pos_ui != null and pos_ui.is_open()
+
+func _sync_pos_ui() -> void:
+	if not pos_ui:
+		return
+	var should_show: bool = service != null and not paused and not _summary_active() and service.is_sale_active() and service.sale_owner_station() == local_station()
+	if should_show and not pos_was_open:
+		var mode_key := "cashier_mouse" if gestures else "cashier_key"
+		if not tips.has_section_key("shown", mode_key):
+			tips.set_value("shown", mode_key, true)
+			if tips_file != "":
+				tips.save(tips_file)
+			pos_tip_text = "收银提示（鼠标）：点击钱箱硬币/纸币凑齐找零，点错可点「撤回」或「清零」，再点「确认结账」；电子钱包直接点「扫码收款」。" if gestures else "收银提示（按键）：按 1–6 从钱箱选找零，Backspace 撤回，C 清零，E 确认结账；电子钱包直接按 E 扫码。"
+		else:
+			pos_tip_text = ""
+	elif not should_show:
+		pos_tip_text = ""
+	var open_now: bool = pos_ui.sync(service, local_station(), gestures, pos_tip_text) if should_show else pos_ui.sync(null, local_station(), gestures, "")
+	if open_now != pos_was_open:
+		pos_was_open = open_now
+		if open_now:
+			_end_drag()
+			_set_bob(Vector2.ZERO, 0.0)
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif not paused and not _summary_active():
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _on_pos_action(op: String, amount_sen: int) -> void:
+	if paused or _summary_active() or not service:
+		return
+	if network.is_guest():
+		network.send_pos_action(op, amount_sen)
+	else:
+		apply_pos_action(local_worker, op, amount_sen)
+
+func apply_pos_action(worker, op: String, amount_sen := 0) -> void:
+	if not service or service.closed or service.bankrupt:
+		return
+	var res := {}
+	match op:
+		"give_change":
+			res = service.give_change(amount_sen, worker.station)
+		"undo_change":
+			res = service.undo_change(worker.station)
+		"clear_change":
+			res = service.clear_change(worker.station)
+		"scan_qr":
+			res = service.scan_qr(worker.station)
+		"complete_sale":
+			res = service.complete_sale(worker.station)
+		"cancel_sale":
+			res = service.cancel_sale(worker.station, "已取消本次收银。")
+		_:
+			return
+	var msg := str(res.get("message", ""))
+	if msg != "" and (op in ["complete_sale", "scan_qr", "cancel_sale"] or not res.get("ok", false)):
+		tell_station(worker.station, msg)
+	network.sync_now()
+	_sync_pos_ui()
+
+func tell_station(station: int, message: String) -> void:
+	if message == "":
+		return
+	if station == local_worker.station:
+		notice = message
+		notice_time = 2.6
+		return
+	for w in network.stations:
+		if w.station == station:
+			network.tell_worker(w, message)
+			return
+
 func _pause(on: bool) -> void:
 	paused = on
 	overlay.visible = on
@@ -346,7 +429,8 @@ func _pause(on: bool) -> void:
 	if on:
 		_set_bob(Vector2.ZERO,0.0)
 		save_business()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on or _summary_active() else Input.MOUSE_MODE_CAPTURED
+	_sync_pos_ui()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on or _summary_active() or _pos_active() else Input.MOUSE_MODE_CAPTURED
 
 func quit_game() -> void:
 	save_business()
@@ -357,6 +441,9 @@ func _input(event: InputEvent) -> void:
 	if not is_node_ready():
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if not paused and not _summary_active() and _pos_active():
+			if pos_ui.handle_key(event):
+				return
 		if event.keycode == KEY_ESCAPE:
 			if placing:
 				_set_place(false)
@@ -383,7 +470,7 @@ func _input(event: InputEvent) -> void:
 			KEY_T:
 				if not network.is_guest():
 					art.daylight.set_minutes(art.daylight.minutes + 60.0)
-	if paused or _summary_active():
+	if paused or _summary_active() or _pos_active():
 		return
 	if event is InputEventMouseMotion:
 		if drag_action != "":
@@ -482,10 +569,13 @@ func _physics_process(dt: float) -> void:
 		service.tick(dt)
 		if _summary_active() != was_over:
 			save_now = true
+	elif service and network.is_guest():
+		service.advance_till_visuals(dt)
 	_autosave(dt)
 	if _summary_active():
 		jump_requested = false
 		_end_drag()
+		_sync_pos_ui()
 		_move_player(dt,Vector2.ZERO,false)
 		_set_bob(Vector2.ZERO,0.0)
 		_show_summary()
@@ -495,14 +585,17 @@ func _physics_process(dt: float) -> void:
 		return
 	elif summary_panel.visible:
 		summary_panel.hide()
-		if not paused:
+		if not paused and not _pos_active():
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_sync_pos_ui()
 	if not network.is_guest():
 		art.daylight.advance(dt)
 	var axis := Vector2.ZERO
-	if not paused:
+	if not paused and not _pos_active():
 		axis = Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W))).normalized()
-	var sprinting := not paused and hand!="crate" and Input.is_physical_key_pressed(KEY_SHIFT)
+	if _pos_active():
+		jump_requested = false
+	var sprinting := not paused and not _pos_active() and hand!="crate" and Input.is_physical_key_pressed(KEY_SHIFT)
 	_move_player(dt,axis,sprinting)
 	_update_bob(dt,sprinting)
 	var query := PhysicsRayQueryParameters3D.create(cam.global_position,cam.global_position-cam.global_basis.z*REACH,1,[player.get_rid()])
@@ -517,6 +610,7 @@ func _physics_process(dt: float) -> void:
 		var action := pending
 		pending = ""
 		_act(action)
+	_sync_pos_ui()
 	if ghost:
 		ghost.visible = _can_place(true)
 		if ghost.visible:
@@ -940,7 +1034,21 @@ func _use() -> void:
 				_tell(service.read_ticket())
 		"till":
 			if service:
-				_tell(service.collect(actor.view.global_position))
+				var res: Dictionary = service.start_sale(actor.station, actor.view.global_position)
+				var msg := str(res.get("message", ""))
+				if msg != "":
+					_tell(msg)
+				if res.get("ok", false):
+					network.sync_now()
+		"qr_stand":
+			if service:
+				var res: Dictionary = service.start_sale(actor.station, actor.view.global_position)
+				if res.get("ok", false) and str(service.active_sale.get("method", "")) == "ewallet":
+					res = service.scan_qr(actor.station)
+				var msg := str(res.get("message", ""))
+				if msg != "":
+					_tell(msg)
+				network.sync_now()
 		"computer":
 			if service and hand=="":
 				_tell(service.buy_crate())
@@ -1065,11 +1173,15 @@ func _update_hud() -> void:
 		status.text = "%s　·　面料碗 %d 份　·　盘叠 %d　·　已用面团 %d　·　报废 %d" % ["锅铲" if spatula.visible else ITEM_NAMES[hand],service.bowl_stock,service.plate_stock,portions,lost]
 		if hand=="crate":
 			status.text = "面料箱 %d 份　·　面料碗 %d 份　·　盘叠 %d　·　已用面团 %d　·　报废 %d" % [actor.stock,service.bowl_stock,service.plate_stock,portions,lost]
+		var waiting_till: int = service.waiting_at_till_count()
+		if waiting_till > 0:
+			status.text += "　·　收银排队 %d" % waiting_till
 	var action := ""
 	match _tag():
 		"guest": action = "E 与客人交谈"
 		"ticket": action = "E 夹上纸单" if service and service.notes_to_clip() else "E 查看纸单"
-		"till": action = service.till_prompt(cam.global_position) if service else ""
+		"till": action = service.till_prompt(cam.global_position, local_station()) if service else ""
+		"qr_stand": action = service.qr_prompt(cam.global_position, local_station()) if service else ""
 		"computer": action = service.computer_prompt() if service and hand=="" else ""
 		"sign":
 			if service:
@@ -1290,6 +1402,8 @@ func restore_state(state: Dictionary) -> void:
 		other.stock = theirs.get("stock",0)
 		other.carried_served = theirs.get("served",false)
 		other.token = theirs.get("token","")
+	if service and service.is_sale_active() and service.sale_owner_station() != local_worker.station:
+		service.cancel_sale(-1)
 
 func sync_dishes(states: Array) -> void:
 	var wanted := {}

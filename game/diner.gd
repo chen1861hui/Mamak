@@ -5,6 +5,7 @@ extends Node3D
 enum Stage { QUEUE, ARRIVING, GREETING, HEARD, CARRY_NOTE, COOKING, EATING, WALK_TO_TILL, PAYMENT, LEAVING }
 const Mood = preload("res://guest_mood.gd")
 const WALK_SPEED := 1.15
+const THANKS_DURATION := 2.6
 var uid := 0
 var number := 0
 var table := 0
@@ -15,9 +16,12 @@ var patience := 0.0
 var patience_limit := 0.0
 var served_id := 0
 var till_turn := 0
+var paid := false
+var thanks_timer := 0.0
 var path: Array = []
 var person
 var mood: Mood
+var thanks_label: Label3D
 var target: StaticBody3D
 
 func build(art) -> void:
@@ -27,9 +31,26 @@ func build(art) -> void:
 	mood = Mood.new()
 	add_child(mood)
 	mood.build(art)
+	thanks_label = art.sign_text(self, Vector3(0, 1.96, 0), "Terima kasih!", 0.0022, Color("fff3d4"))
+	thanks_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	thanks_label.shaded = false
+	thanks_label.outline_size = 10
+	thanks_label.outline_modulate = Color("1b3d34")
+	thanks_label.visible = false
 	target = art.surface(self,Vector3(0,0.96,0),Vector3(0.47,1.54,0.39),"guest")
 	target.set_meta("guest",uid)
 	update_mood()
+
+func say_thanks() -> void:
+	thanks_timer = THANKS_DURATION
+	if thanks_label:
+		thanks_label.visible = true
+
+func tick_thanks(dt: float) -> void:
+	if thanks_timer > 0.0:
+		thanks_timer = maxf(0.0, thanks_timer - dt)
+	if thanks_label:
+		thanks_label.visible = thanks_timer > 0.0
 
 func update_mood() -> void:
 	if mood:
@@ -71,7 +92,7 @@ func _pose(walk_dt: float) -> void:
 
 func capture() -> Dictionary:
 	return {"uid":uid,"number":number,"table":table,"entry":entry,"stage":stage,"eat":eating_time,"served":served_id,
-		"turn":till_turn,"path":path.duplicate(),"pos":position,"yaw":rotation.y,
+		"turn":till_turn,"paid":paid,"thanks":thanks_timer,"path":path.duplicate(),"pos":position,"yaw":rotation.y,
 		"patience":patience,"patience_limit":patience_limit}
 
 func apply(state: Dictionary, animate_dt := 0.0) -> void:
@@ -84,6 +105,10 @@ func apply(state: Dictionary, animate_dt := 0.0) -> void:
 	patience_limit = float(state.get("patience_limit",0.0))
 	served_id = state.served
 	till_turn = state.turn
+	paid = bool(state.get("paid", false))
+	thanks_timer = float(state.get("thanks", 0.0))
+	if thanks_label:
+		thanks_label.visible = thanks_timer > 0.0
 	path = state.path.duplicate()
 	var moved: bool = position.distance_to(state.pos) > 0.01
 	position = state.pos

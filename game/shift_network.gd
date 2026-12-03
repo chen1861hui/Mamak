@@ -172,6 +172,9 @@ func _peer_left(id: int) -> void:
 		return
 	w.peer = 0
 	queued_actions = queued_actions.filter(func(r): return r.station != w.station)
+	if shop.service and shop.service.sale_owner_station() == w.station:
+		shop.service.cancel_sale(-1)
+		sync_now()
 	if avatars.has(w.station):
 		avatars[w.station].hide()
 	shop.announce("%d 号工位离开了，手上的东西保留到重进。" % w.station)
@@ -314,11 +317,30 @@ func tick(dt: float) -> void:
 			_send_world()
 	cadence = 0.0
 
+func sync_now() -> void:
+	if active and not guest_client:
+		cadence = SNAP_INTERVAL
+
 func send_action(action: String) -> void:
 	if shop.hit.is_empty():
 		return
 	var body: Node = shop.hit.collider
 	interact.rpc_id(1,action,shop.cam.global_transform,shop._tag(),int(body.get_meta("id",0)),shop.grill_index(shop.hit),shop.hand,shop.placing,shop.angle)
+
+func send_pos_action(op: String, amount_sen := 0) -> void:
+	if is_guest():
+		pos_action.rpc_id(1, op, amount_sen)
+
+@rpc("any_peer","reliable")
+func pos_action(op: String, amount_sen: int) -> void:
+	if not multiplayer.is_server() or not active:
+		return
+	var w = station_of_peer(multiplayer.get_remote_sender_id())
+	if w == null or op not in ["give_change","undo_change","clear_change","scan_qr","complete_sale","cancel_sale"]:
+		return
+	if queued_actions.filter(func(r): return r.station == w.station).size() >= 8:
+		return
+	queued_actions.append({"station":w.station,"action":"pos","op":op,"amount":amount_sen})
 
 @rpc("any_peer","reliable")
 func interact(action: String,view: Transform3D,tag: String,dish_id: int,grill_slot: int,hand: String,free: bool,yaw: float) -> void:
@@ -333,7 +355,12 @@ func interact(action: String,view: Transform3D,tag: String,dish_id: int,grill_sl
 
 func _apply_action(request: Dictionary) -> void:
 	var worker = stations[request.station-2]
-	if worker.peer == 0 or worker.hand!=request.hand or not shop.service or shop.service.closed or shop.service.bankrupt:
+	if worker.peer == 0 or not shop.service or shop.service.closed or shop.service.bankrupt:
+		return
+	if request.action == "pos":
+		shop.apply_pos_action(worker, str(request.op), int(request.amount))
+		return
+	if worker.hand!=request.hand:
 		return
 	var view: Transform3D = request.view
 	var query := PhysicsRayQueryParameters3D.create(view.origin,view.origin-view.basis.z*shop.REACH,1,[shop.player.get_rid()])
@@ -353,7 +380,7 @@ func _apply_action(request: Dictionary) -> void:
 	worker.view.global_transform = pose
 
 func tell_worker(worker, message: String) -> void:
-	if worker.peer != 0:
+	if active and worker.peer != 0:
 		guest_notice.rpc_id(worker.peer,message)
 
 func tell_everyone(message: String) -> void:

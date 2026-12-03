@@ -13,6 +13,7 @@ const STACK := Vector3(-2.55,1.08,0.24)
 const SINK_STAND := Vector3(3.9,0.87,-1.75)
 const TILL_STAND := Layout.TILL_STAND
 const SIGN_STAND := Layout.SIGN_STAND
+const DENOM_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6]
 var tree: SceneTree
 var shop
 var role := "all"
@@ -133,6 +134,8 @@ func step() -> String:
 	var s = shop.service
 	if s.closed or s.bankrupt:
 		return ""
+	if s.is_sale_active() and s.sale_owner_station() == shop.local_station() and shop.pos_ui.is_open():
+		return await cashier_step()
 	match shop.hand:
 		"crate":
 			await stand(Vector3(2.65,0.87,1.25),BOWL)
@@ -196,13 +199,37 @@ func step() -> String:
 		return await kitchen_step()
 	return ""
 
+func cashier_step() -> String:
+	var s = shop.service
+	var sale: Dictionary = s.active_sale
+	var ticket := int(sale.get("ticket_no", 0))
+	if str(sale.get("method", "")) == "ewallet":
+		await press(KEY_E)
+		return _do("scan qr #%03d" % ticket)
+	var due := int(sale.get("change_due_sen", 0))
+	var given := int(sale.get("change_given_sen", 0))
+	if given == due:
+		await press(KEY_E)
+		return _do("complete cash #%03d" % ticket)
+	if given > due:
+		await press(KEY_BACKSPACE)
+		return _do("undo change #%03d" % ticket)
+	var rem := due - given
+	for i in range(s.CHANGE_DENOMS.size() - 1, -1, -1):
+		var denom: int = s.CHANGE_DENOMS[i]
+		if rem >= denom:
+			await press(DENOM_KEYS[i])
+			return _do("give change %d #%03d" % [denom, ticket])
+	return ""
+
 func front_step() -> String:
 	var s = shop.service
-	for g in guests_in([Stage.PAYMENT]):
-		if g.position.is_equal_approx(s.TILL_SPOT):
-			await stand(TILL_STAND,s.till.to_global(Vector3(0,0.79,0)))
-			await press()
-			return _do("collect #%03d" % g.number)
+	if not s.is_sale_active():
+		for g in guests_in([Stage.PAYMENT]):
+			if g.position.is_equal_approx(s.TILL_SPOT):
+				await stand(TILL_STAND,s.till.to_global(Vector3(0,0.79,0)))
+				await press()
+				return _do("start sale #%03d" % g.number)
 	for g in guests_in([Stage.GREETING,Stage.HEARD]):
 		var spec: Dictionary = Layout.TABLES[g.table]
 		await stand(spec.stand,spec.seat + Vector3(0,1.02,0))

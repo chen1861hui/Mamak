@@ -60,6 +60,8 @@ func run():
 		await corner_layout_checks()
 	elif "--griddle" in OS.get_cmdline_user_args():
 		await griddle_and_ticket_checks()
+	elif "--cashier" in OS.get_cmdline_user_args():
+		await cashier_checks()
 	else:
 		await full_days()
 	finish()
@@ -83,6 +85,7 @@ func checkpoint_reached(name: String) -> bool:
 			var slot = shop.grill_slots[0]
 			return slot.bread != null and not slot.flipping and slot.face == 1 and slot.heat[0] >= shop.READY and slot.heat[1] > 0.8 and slot.heat[1] < 2.6
 		"await_pay": return s._paying_guest() != null and s.paid_today == 0
+		"mid_sale": return s.is_sale_active() and int(s.active_sale.get("change_given_sen", 0)) == 100 and s.paid_today == 0
 		"paid": return not bot.guests_in([Stage.LEAVING]).is_empty() and s.paid_today == 1
 		"sink_half": return shop.dishwash.has_plate and shop.dishwash.scrubs == 1 and shop.dishwash.remaining <= 0.0
 		"day2": return s.day == 2 and s.opened_today and s.spawned >= 1 and not s.closed
@@ -111,6 +114,14 @@ func stop_at(name: String):
 					reached = true
 					break
 				await bot.frames(1)
+	elif name == "mid_sale":
+		var at_till: bool = await bot.run_until(func(): return shop.service._paying_guest() != null and shop.service.paid_today == 0,60000)
+		if at_till:
+			await bot.stand(Layout.TILL_STAND,shop.service.till.to_global(Vector3(0,0.79,0)))
+			await bot.press(KEY_E)
+			await bot.press(KEY_4) # partial change RM 1.00 of RM 3.00
+			await bot.frames(4)
+			reached = checkpoint_reached(name)
 	else:
 		reached = await bot.run_until(checkpoint_reached.bind(name),60000)
 	check(reached,"reached checkpoint " + name)
@@ -288,11 +299,19 @@ func resume_from(name: String):
 		"await_pay":
 			var g = s._paying_guest()
 			check(g != null,"diner still waiting at BAYAR")
-			await bot.step()
-			check(s.revenue_sen == e_service.revenue + s.PRICE_SEN and s.paid_today == 1,"payment taken once after resume")
+			var paid_ok: bool = await bot.run_until(func(): return s.paid_today == 1,500)
+			check(paid_ok and s.revenue_sen == e_service.revenue + s.PRICE_SEN and s.paid_today == 1,"payment taken once after resume")
 			await bot.stand(Layout.TILL_STAND,s.till.to_global(Vector3(0,0.79,0)))
 			await bot.press()
 			check(s.revenue_sen == e_service.revenue + s.PRICE_SEN,"pressing the till again takes nothing")
+		"mid_sale":
+			check(s.is_sale_active() and int(s.active_sale.get("change_given_sen",0)) == 100 and shop.pos_ui.is_open(),"mid-sale state and partial change restored into POS")
+			check(s.paid_today == 0 and s.revenue_sen == e_service.revenue,"mid-sale has not charged before completion")
+			var paid_ok: bool = await bot.run_until(func(): return s.paid_today == 1,500)
+			check(paid_ok and s.revenue_sen == e_service.revenue + s.PRICE_SEN and s.paid_today == 1,"resumed mid-sale finishes and charges once")
+			await bot.stand(Layout.TILL_STAND,s.till.to_global(Vector3(0,0.79,0)))
+			await bot.press()
+			check(s.revenue_sen == e_service.revenue + s.PRICE_SEN,"pressing till again after resumed sale takes nothing")
 		"paid":
 			await bot.stand(Layout.TILL_STAND,s.till.to_global(Vector3(0,0.79,0)))
 			await bot.press()
@@ -324,6 +343,10 @@ func resume_from(name: String):
 			check(s.walked_out >= 1 and (after_impatient == null or after_impatient.stage == Stage.LEAVING),"impatient diner runs out of patience after resume and walks out")
 			check(impatient_table > 0 and (s.table_free(impatient_table) or taken_by_next),"walked-out diner freed table %d" % impatient_table)
 			check(s.wallet_sen == box_before,"walk-out changed no money")
+	if name == "mid_sale" and crash:
+		check(s.paid_today == 0 and s.revenue_sen == 0,"hard kill mid-sale never pre-charges")
+		var paid_ok: bool = await bot.run_until(func(): return s.paid_today == 1,800)
+		check(paid_ok and s.revenue_sen == s.PRICE_SEN and s.paid_today == 1,"hard-killed mid-sale resumes or rolls back cleanly with single charge")
 	if name == "patience_low" and crash:
 		var waiting = bot.guests_in([Stage.GREETING])
 		check(not waiting.is_empty() and waiting[0].patience > s.PATIENCE_GREET - 6.0 and waiting[0].mood.mood_state == "red","hard-killed impatient diner restored close to walking out")
@@ -812,3 +835,189 @@ func corner_layout_checks():
 			break
 		await bot.frames(1)
 	check(g_main.stage == Stage.QUEUE and g_side.stage == Stage.QUEUE and s.objective().contains("脏盘"),"both-street guests wait inside entrances when all tables are dirty and HUD prompts to clear")
+
+func _place_at_till_queue(s, ticket_no: int, table_no: int):
+	var g = s._make_guest(s.next_uid)
+	s.next_uid += 1
+	g.number = ticket_no
+	g.table = table_no
+	s.till_turns += 1
+	g.till_turn = s.till_turns
+	g.stage = Stage.PAYMENT
+	g.position = s._till_spot(g)
+	g.path = []
+	g.settle(s._till_yaw(g))
+	return g
+
+func cashier_checks() -> void:
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	shop.gestures = false
+	var s = shop.service
+	var start_wallet: int = s.wallet_sen
+
+	# 1. Queue of 3 guests lined up visibly with front-of-queue marker & HUD/screen queue info.
+	var g1 = _place_at_till_queue(s, 1, 1) # cash: RM 5.00 tendered -> RM 3.00 change
+	var g2 = _place_at_till_queue(s, 2, 2) # e-wallet: instant QR
+	var g3 = _place_at_till_queue(s, 3, 3) # cash: RM 10.00 tendered -> RM 8.00 change
+	s.refresh()
+	await bot.frames(2)
+
+	var marker: Node3D = s.get_node_or_null("TillQueueMarker")
+	check(marker != null and marker.position.distance_to(Vector3(Layout.TILL_SPOT.x, marker.position.y, Layout.TILL_SPOT.z)) < 0.05 and marker.find_children("*", "StaticBody3D", true, false).is_empty(),
+		"front-of-queue floor marker exists at TILL_SPOT with no collider")
+	check(g1.position.is_equal_approx(Layout.TILL_SPOT) and g2.position.is_equal_approx(Layout.TILL_SPOT + Layout.TILL_QUEUE_STEP) and g3.position.is_equal_approx(Layout.TILL_SPOT + Layout.TILL_QUEUE_STEP * 2.0),
+		"queue of 3 guests lines up in order behind TILL_SPOT")
+	check(g1.position.x < -2.6 and g2.position.x < -2.6 and g3.position.x < -2.6,
+		"queue stays clear of dining table 04")
+	check(s.waiting_at_till_count() == 3,"waiting_at_till_count reports 3")
+	check(s.receipt.text.contains("#001") and s.receipt.text.contains("T01") and s.receipt.text.contains("Roti kosong") and s.receipt.text.contains("RM 2.00") and s.receipt.text.contains("#002") and s.receipt.text.contains("#003"),
+		"in-world POS screen shows current bill, line item, total and waiting queue")
+
+	# 2. Wrong-side protection on both till and QR stand.
+	await bot.stand(s.till.to_global(Vector3(0.45, 0.38, 1.0)), s.till.global_position + Vector3.UP * 0.42)
+	await bot.press(KEY_E)
+	check(not s.is_sale_active() and s.revenue_sen == 0,"customer side cannot start sale at till")
+	await bot.stand(s.till.to_global(Vector3(-0.44, 0.38, 1.0)), s.qr_stand.global_position)
+	await bot.press(KEY_E)
+	check(not s.is_sale_active() and s.revenue_sen == 0,"customer side cannot scan QR stand")
+
+	# 3. Till prompt & HUD report queue size on staff side.
+	await bot.stand(Layout.TILL_STAND, s.till.to_global(Vector3(0, 0.79, 0)))
+	check(shop.prompt.text.contains("排队 3") and shop.status.text.contains("收银排队 3") and shop.goal.text.contains("3"),
+		"till prompt and HUD report 3 guests waiting")
+
+	# 4. Two staff pressing at once: only one acquires the till, the other sees "收银中", and guest is charged once.
+	var till_aim: Vector3 = s.till.to_global(Vector3(0, 0.79, 0))
+	var friend_w = shop.network.stations[0]
+	friend_w.peer = 201
+	var friend_eye := Vector3(Layout.TILL_STAND.x, 1.58, Layout.TILL_STAND.z)
+	var friend_view := Transform3D(Basis.looking_at(till_aim - friend_eye), friend_eye)
+	# Host presses E and Station 2 invokes _apply_action on till in the same tick.
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_E
+	ev.pressed = true
+	shop._input(ev)
+	await bot.frames(1)
+	shop.network._apply_action({"station": friend_w.station, "action": "use", "view": friend_view, "tag": "till", "id": 0, "grill_slot": -1, "hand": "", "free": false, "yaw": 0.0})
+	await bot.frames(1)
+	check(s.is_sale_active() and s.sale_owner_station() == 1 and shop.pos_ui.is_open(),
+		"host acquires till when two staff press at once")
+	check(s.till_prompt(Layout.TILL_STAND, 2).contains("收银中"),
+		"other staff see 收银中 while till is occupied")
+	var steal_res: Dictionary = s.complete_sale(2)
+	check(not steal_res.ok and str(steal_res.message).contains("收银中") and s.paid_today == 0,
+		"non-owning staff cannot complete someone else's sale")
+	check(shop.tips.has_section_key("shown", "cashier_key") and shop.pos_ui.tip_label.visible,
+		"key-mode cashier tutorial shown once on first sale")
+
+	# 5. Cash sale with exact change (Guest #001: RM 5.00 tendered -> RM 3.00 change).
+	await bot.frames(15)
+	check(s.drawer_node.position.z < s.DRAWER_CLOSED_Z - 0.08,"cash drawer slides open for cash sale")
+	for _i in range(3):
+		await bot.press(KEY_4) # RM 1.00 x 3 = RM 3.00
+	check(int(s.active_sale.change_given_sen) == 300,"key mode 1-6 enters exact change RM 3.00")
+	await bot.press(KEY_E)
+	# Immediately attempt a second press by Station 2 right after completion.
+	var after_res: Dictionary = s.complete_sale(2)
+	check(not after_res.ok and s.revenue_sen == 200 and s.paid_today == 1 and s.wallet_sen == start_wallet + 200,
+		"cash sale with exact change charges guest #001 exactly once")
+	check(g1.stage == Stage.LEAVING and g1.thanks_label.visible,"guest #001 says Terima kasih and leaves")
+	await bot.frames(12)
+	check(s.slip_anim_left > 0.0 and s.receipt_slip_node.position.y > s.SLIP_REST_Y + 0.02,
+		"printed receipt slip pops from printer")
+	friend_w.peer = 0
+
+	# Wait for Guest #002 to step up to front of queue.
+	var g2_ready := false
+	for _f in range(400):
+		if s._paying_guest() == g2:
+			g2_ready = true
+			break
+		await bot.frames(1)
+	check(g2_ready and s.waiting_at_till_count() == 2,"guest #002 steps forward to front of queue (2 left)")
+
+	# 6. E-wallet sale (Guest #002: instant QR scan).
+	shop.notice_time = 0.0
+	await bot.stand(Layout.TILL_STAND, s.qr_stand.global_position)
+	check(shop._tag() == "qr_stand" and shop.prompt.text.contains("QR"),"QR stand is aimable on till counter")
+	await bot.stand(Layout.TILL_STAND, till_aim)
+	await bot.press(KEY_E)
+	check(s.is_sale_active() and str(s.active_sale.method) == "ewallet" and shop.pos_ui.ewallet_box.visible and not shop.pos_ui.cash_box.visible,
+		"e-wallet sale opens QR scan panel")
+	check(not shop.pos_ui.tip_label.visible,"cashier tutorial tip stays dismissed on second sale")
+	await bot.press(KEY_E)
+	check(not s.is_sale_active() and s.revenue_sen == 400 and s.paid_today == 2 and s.qr_flash_left > 0.0 and g2.stage == Stage.LEAVING and g2.thanks_label.visible,
+		"e-wallet sale completes instantly on scan and charges once")
+
+	# Wait for Guest #003 to step up to front of queue.
+	var g3_ready := false
+	for _f in range(400):
+		if s._paying_guest() == g3:
+			g3_ready = true
+			break
+		await bot.frames(1)
+	check(g3_ready and s.waiting_at_till_count() == 1,"guest #003 steps forward to front of queue (1 left)")
+
+	# 7. Wrong change corrected (under-change + over-change + undo + clear + exact confirm) on Guest #003 (RM 10.00 -> RM 8.00).
+	await bot.stand(Layout.TILL_STAND, till_aim)
+	await bot.press(KEY_E)
+	check(s.is_sale_active() and str(s.active_sale.method) == "cash" and int(s.active_sale.change_due_sen) == 800,
+		"guest #003 cash sale expects RM 8.00 change")
+	await bot.press(KEY_5) # RM 5.00 (under by RM 3.00)
+	await bot.press(KEY_E)
+	check(s.is_sale_active() and s.paid_today == 2 and str(s.active_sale.feedback).contains("少了"),
+		"under-change rejected with clear message")
+	await bot.press(KEY_5) # RM 10.00 (over by RM 2.00)
+	await bot.press(KEY_E)
+	check(s.is_sale_active() and s.paid_today == 2 and str(s.active_sale.feedback).contains("多了"),
+		"over-change rejected with clear message")
+	await bot.press(KEY_BACKSPACE)
+	check(int(s.active_sale.change_given_sen) == 500,"Backspace undoes last note")
+	await bot.press(KEY_C)
+	check(int(s.active_sale.change_given_sen) == 0,"C clears change tray")
+	await bot.press(KEY_5) # RM 5.00
+	for _i in range(3):
+		await bot.press(KEY_4) # + RM 3.00 = RM 8.00
+	await bot.press(KEY_E)
+	check(not s.is_sale_active() and s.revenue_sen == 600 and s.paid_today == 3 and g3.stage == Stage.LEAVING and s.waiting_at_till_count() == 0,
+		"corrected exact change closes guest #003 and completes queue of 3 in order")
+	await bot.frames(55)
+	check(absf(s.drawer_node.position.z - s.DRAWER_CLOSED_Z) < 0.02,"cash drawer closes smoothly after sale")
+
+	# 8. Cash change timer timeout rolls back cleanly without charging.
+	var g4 = _place_at_till_queue(s, 5, 4) # odd -> cash
+	await bot.frames(2)
+	await bot.stand(Layout.TILL_STAND, till_aim)
+	await bot.press(KEY_E)
+	check(s.is_sale_active(),"guest #005 cash sale started")
+	s.active_sale.elapsed = s.SALE_TIME_LIMIT - 0.04
+	await bot.frames(6)
+	check(not s.is_sale_active() and s.paid_today == 3 and g4.stage == Stage.PAYMENT,
+		"cash change timeout rolls back cleanly with no charge")
+
+	# 9. Co-op disconnect mid-sale releases till lock cleanly without charging.
+	friend_w.peer = 202
+	var start_f2: Dictionary = s.start_sale(friend_w.station, Layout.TILL_STAND)
+	check(start_f2.ok and s.sale_owner_station() == friend_w.station,"station 2 starts sale")
+	shop.network._peer_left(202)
+	check(not s.is_sale_active() and s.paid_today == 3 and g4.stage == Stage.PAYMENT,
+		"friend disconnecting mid-sale releases till lock cleanly")
+
+	# 10. NPC cashier API (start_sale -> give_change -> complete_sale) works headlessly with no UI.
+	var npc_start: Dictionary = s.start_sale(100)
+	check(npc_start.ok and s.sale_owner_station() == 100,"NPC cashier starts sale via service.start_sale")
+	for d in s.make_change_denoms(int(s.active_sale.change_due_sen)):
+		var gc: Dictionary = s.give_change(d, 100)
+		check(gc.ok,"NPC cashier gives change %d sen" % d)
+	var npc_done: Dictionary = s.complete_sale(100)
+	check(npc_done.ok and s.paid_today == 4 and s.revenue_sen == 800 and g4.stage == Stage.LEAVING,
+		"NPC cashier completes sale via service.complete_sale")
+
+	# 11. Direct 1-press scan on counter QR stand for e-wallet guest.
+	var g6 = _place_at_till_queue(s, 6, 5) # even -> e-wallet
+	await bot.frames(2)
+	await bot.stand(Layout.TILL_STAND, s.qr_stand.global_position)
+	await bot.press(KEY_E)
+	check(not s.is_sale_active() and s.paid_today == 5 and s.revenue_sen == 1000 and g6.stage == Stage.LEAVING,
+		"pressing E directly on counter QR stand scans e-wallet guest instantly")
