@@ -261,7 +261,7 @@ func _avatar(station: int, view: Transform3D, item: String, folds: int, dt: floa
 		person.body = ((station - 1) % Person.Body.size()) as Person.Body
 		person.build(shop.art, Person.SHIRTS[station - 1])
 		shop.art.box(person,Vector3(0,1.04,Person.APRON_DEPTHS[person.body]-0.02),Vector3(0.29,0.48,0.055),shop.art.material(APRONS[station-1]))
-		var badge: Label3D = shop.art.sign_text(person,Vector3(0,1.78,0),"%d" % station,0.004,Color("fff1d6"))
+		var badge: Label3D = shop.art.sign_text(person,Vector3(0,Person.BADGE_HEIGHTS[person.body],0),"%d" % station,0.004,Color("fff1d6"))
 		badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		badge.outline_size = 10
 		badge.outline_modulate = Color(APRONS[station-1])

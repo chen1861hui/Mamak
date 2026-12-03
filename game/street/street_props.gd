@@ -699,13 +699,13 @@ func _build_pedestrians(parent: Node3D, _m: Mats, cfg: Dictionary) -> void:
 	# Keep all street pedestrians strictly outside Mamak walkable area, tables & customer walk-in paths!
 	var patrol_specs := [
 		# Woman strolling along front five-foot way outside FARMASI & KEDAI RUNCIT
-		{"a": Vector3(-7.6, 0.0, 7.35), "b": Vector3(-32.0, 0.0, 7.35), "t": 0.06, "speed": 1.05, "body": Person.Body.YOUNG_WOMAN, "shirt": "965c66"},
+		{"a": Vector3(-7.6, 0.0, 7.35), "b": Vector3(-32.0, 0.0, 7.35), "t": 0.06, "speed": 1.05, "body": Person.Body.SHORT_OLDER_WOMAN, "shirt": "965c66"},
 		# Opposite side-street pedestrians strolling along east sidewalk
-		{"a": Vector3(x_opp + 0.95, 0.0, 4.5), "b": Vector3(x_opp + 0.95, 0.0, -34.0), "t": 0.21, "speed": 1.15, "body": Person.Body.REGULAR, "shirt": "d4c8b4"},
+		{"a": Vector3(x_opp + 0.95, 0.0, 4.5), "b": Vector3(x_opp + 0.95, 0.0, -34.0), "t": 0.21, "speed": 1.15, "body": Person.Body.SLIM_YOUNG_MAN, "shirt": "d4c8b4"},
 		{"a": Vector3(x_opp + 1.25, 0.0, -30.0), "b": Vector3(x_opp + 1.25, 0.0, 3.5), "t": 0.56, "speed": 1.02, "body": Person.Body.YOUNG_WOMAN, "shirt": "486a82"},
 		# Opposite main-street sidewalk pedestrians (south side of road)
-		{"a": Vector3(-26.0, 0.0, z_opp + 1.05), "b": Vector3(7.5, 0.0, z_opp + 1.05), "t": 0.72, "speed": 1.10, "body": Person.Body.OLDER_MAN, "shirt": "c4ced8"},
-		{"a": Vector3(8.0, 0.0, z_opp + 1.35), "b": Vector3(-28.0, 0.0, z_opp + 1.35), "t": 0.35, "speed": 0.98, "body": Person.Body.YOUNG_WOMAN, "shirt": "5b6c5e"},
+		{"a": Vector3(-26.0, 0.0, z_opp + 1.05), "b": Vector3(7.5, 0.0, z_opp + 1.05), "t": 0.72, "speed": 1.10, "body": Person.Body.HEAVY_UNCLE, "shirt": "c4ced8"},
+		{"a": Vector3(8.0, 0.0, z_opp + 1.35), "b": Vector3(-28.0, 0.0, z_opp + 1.35), "t": 0.35, "speed": 0.98, "body": Person.Body.OFFICE_WORKER, "shirt": "5b6c5e"},
 	]
 	for p in patrol_specs:
 		var rig := _spawn_pedestrian(parent, p.a.lerp(p.b, p.t), 0.0, p.body, p.shirt, true)

@@ -232,12 +232,27 @@ func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, _cream
 		for lx in [-2.6, 1.4, 4.6]:
 			Interior.batten(self,stall,Vector3(lx,3.22,lz),metal,daylight.tube_glass)
 	for lpos in [Vector3(-2.1, 2.70, -0.8), Vector3(1.6, 2.70, -0.8), Vector3(-4.4, 2.70, 3.3), Vector3(0.5, 2.75, 3.2), Vector3(4.2, 2.75, 4.2)]:
-		var light := lamp(stall, lpos, Color("fff1d9") if lpos.z > 0 else Color("faf5e7"), 1.05, 6.6)
+		var light := lamp(stall, lpos, Color("fff1d9") if lpos.z > 0 else Color("faf5e7"), 1.05, 6.2)
+		light.omni_attenuation = 1.45
 		light.shadow_enabled = lpos.z < 0.0
 		light.shadow_bias = 0.03
 		light.light_size = 0.15
 		Interior.cook_light(light)
 		daylight.tubes.append(light)
+	# Interior reflection & ambient occlusion zone so open sky does not flood the roofed shop.
+	var probe := ReflectionProbe.new()
+	probe.name = "InteriorProbe"
+	probe.position = Vector3(0.0, 1.65, 1.68)
+	probe.size = Vector3(12.2, 3.4, 9.8)
+	probe.origin_offset = Vector3(0.0, 0.25, 0.45)
+	probe.interior = true
+	probe.box_projection = true
+	probe.blend_distance = 0.85
+	probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	probe.ambient_mode = ReflectionProbe.AMBIENT_COLOR
+	stall.add_child(probe)
+	daylight.interior_probe = probe
+	daylight.set_minutes(daylight.minutes)
 	# Keep exact neighbour wall colliders (visuals are rendered as 3D recessed shops by StreetExterior).
 	for nb in Layout.NEIGHBOURS:
 		var nx: float = nb.x

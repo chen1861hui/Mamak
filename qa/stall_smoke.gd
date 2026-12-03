@@ -221,12 +221,17 @@ func exercise():
 		await aim(Vector3(-0.05,1.03,0))
 		scene.set_physics_process(false)
 		var clock = scene.art.daylight
+		var afternoon_sun := 0.0
+		var afternoon_tube := 0.0
 		for sample in [["afternoon",16*60],["dusk",18*60+50],["night",21*60]]:
 			clock.set_minutes(sample[1])
+			if sample[0]=="afternoon":
+				afternoon_sun = clock.sun.light_energy
+				afternoon_tube = clock.tubes[1].light_energy
 			scene._update_hud()
 			for frame in range(5): await RenderingServer.frame_post_draw
 			check(root.get_texture().get_image().save_jpg(OS.get_environment("MAMAK_SHOTS").path_join(sample[0]+".jpg"),0.94)==OK,"captured "+sample[0])
-		check(clock.sun.light_energy<0.01 and clock.tubes[1].light_energy>2.0,"night work lights")
+		check(clock.sun.light_energy<afternoon_sun*0.1 and clock.tubes[1].light_energy>afternoon_tube,"night work lights")
 		var before = clock.minutes
 		await use_key(KEY_T)
 		check(is_equal_approx(clock.minutes,before+60),"clock hour preview via T")

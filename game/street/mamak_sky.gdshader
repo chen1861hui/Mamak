@@ -24,7 +24,7 @@ void sky() {
 
 	vec3 dusk_col = texture(dusk_panorama, uv).rgb * dusk_exposure;
 	// Softly lift and warm the dusk HDRI for bright late-afternoon (16:30)
-	vec3 day_col = dusk_col * mix(dusk_tint, afternoon_tint * 1.95, afternoon_mix);
+	vec3 day_col = dusk_col * mix(dusk_tint, afternoon_tint * 1.55, afternoon_mix);
 	// Subtle golden horizon warmth at twilight
 	float horiz = pow(1.0 - abs(dir.y), 4.0);
 	day_col += vec3(0.14, 0.09, 0.05) * horiz * (1.0 - night_mix) * (0.4 + 0.6 * afternoon_mix);

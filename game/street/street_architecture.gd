@@ -166,8 +166,8 @@ func _build_mamak_exterior(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 		m.box(upper, Vector3(tx, gf_h - 0.02, z1 + 1.0), Vector3(1.15, 0.04, 0.10), steel_mat, false)
 		m.box(upper, Vector3(tx, gf_h - 0.05, z1 + 1.0), Vector3(1.08, 0.025, 0.03), tube_mat, false)
 	# Subtle corner spillover lights illuminating tables 07/08 and the corner kerb at dusk/night
-	m.add_omni(upper, Vector3(3.6, gf_h - 0.25, z1 + 1.15), Color("f8f5ec"), 1.35, 9.0, m.shop_lights, false)
-	m.add_omni(upper, Vector3(x1 + 1.25, gf_h - 0.25, z1 + 1.15), Color("ffedd0"), 1.35, 9.5, m.shop_lights, false)
+	m.add_omni(upper, Vector3(3.6, gf_h - 0.25, z1 + 1.15), Color("f8f5ec"), 1.05, 7.0, m.shop_lights, false)
+	m.add_omni(upper, Vector3(x1 + 1.25, gf_h - 0.25, z1 + 1.15), Color("ffedd0"), 1.05, 7.2, m.shop_lights, false)
 
 	# Ground-floor exterior plaster & painted green dado on the right kitchen-end wall (x = x1 + 0.125, z = -3.12..0.20)
 	# and rear service-lane wall so the Mamak's exterior reads cleanly in cream & green from every angle!
@@ -400,7 +400,7 @@ func _build_side_awning(parent: Node3D, m: Mats, cfg: Dictionary, steel_mat: Mat
 	for lz in [0.0, 2.5, 5.0]:
 		m.box(awn, Vector3(x_in + span_x * 0.45, lerpf(y_high, y_low, 0.45) - 0.06, lz), Vector3(0.08, 0.04, 1.15), steel_mat, false)
 		m.box(awn, Vector3(x_in + span_x * 0.45, lerpf(y_high, y_low, 0.45) - 0.085, lz), Vector3(0.03, 0.03, 1.08), tube_mat, false)
-		m.add_omni(awn, Vector3(x_in + span_x * 0.52, y_low - 0.20, lz), Color("ffebc4"), 1.55, 8.5, m.shop_lights, false)
+		m.add_omni(awn, Vector3(x_in + span_x * 0.52, y_low - 0.20, lz), Color("ffebc4"), 1.15, 6.4, m.shop_lights, false)
 
 
 func _build_neighbour_row(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
