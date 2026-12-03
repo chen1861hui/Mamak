@@ -43,16 +43,16 @@ func _cream_plaster_mat(m: Mats, drip_y := 7.25) -> Material:
 	return m.weather_mat(
 		"plaster_cream_w",
 		"painted_plaster_wall",
-		Color("f4ecd2"),
+		Color("f6f1e0"),
 		0.32,
-		0.72,
-		0.86,
+		0.76,
+		0.84,
 		0.0,
+		0.035,
 		0.06,
-		0.14,
-		0.08,
+		0.03,
 		drip_y,
-		0.20
+		0.28
 	)
 
 
@@ -60,16 +60,16 @@ func _green_plaster_mat(m: Mats, drip_y := 7.25) -> Material:
 	return m.weather_mat(
 		"plaster_green_w",
 		"painted_plaster_wall",
-		Color("236c42"),
+		Color("227a46"),
 		0.36,
-		0.68,
-		0.82,
+		0.70,
+		0.78,
 		0.0,
+		0.04,
 		0.07,
-		0.16,
-		0.07,
+		0.02,
 		drip_y,
-		0.20
+		0.24
 	)
 
 
@@ -77,15 +77,16 @@ func _concrete_aged_mat(m: Mats, drip_y := 7.25) -> Material:
 	return m.weather_mat(
 		"concrete_aged_w",
 		"concrete_wall_006",
-		Color("d2d8de"),
+		Color("d6dade"),
 		0.26,
-		0.85,
-		0.90,
+		0.88,
+		0.88,
 		0.0,
-		0.14,
-		0.20,
-		0.24,
-		drip_y
+		0.05,
+		0.09,
+		0.06,
+		drip_y,
+		0.35
 	)
 
 
@@ -93,15 +94,16 @@ func _plaster_alt_mat(m: Mats, drip_y := 7.25) -> Material:
 	return m.weather_mat(
 		"plaster_alt_w",
 		"plastered_wall_02",
-		Color("d2cdc0"),
+		Color("e8e3d5"),
 		0.30,
 		0.85,
-		0.88,
+		0.86,
 		0.0,
-		0.15,
-		0.22,
-		0.24,
-		drip_y
+		0.05,
+		0.08,
+		0.05,
+		drip_y,
+		0.32
 	)
 
 
@@ -422,7 +424,8 @@ func _build_neighbour_row(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	var top_y := gf_h + 1.0 + uf_h
 
 	var concrete_aged := _concrete_aged_mat(m, top_y)
-	var concrete_trim := m.solid_mat("concrete_trim", Color("aeb3b6"), 0.0, 0.85)
+	var plaster_alt := _plaster_alt_mat(m, top_y)
+	var concrete_trim := m.solid_mat("concrete_trim", Color("c8cccf"), 0.0, 0.85)
 	var steel_mat := m.solid_mat("galv_steel", Color("9ca3a6"), 0.65, 0.38)
 	var dark_metal := m.solid_mat("dark_metal", Color("262a2c"), 0.45, 0.48)
 	var shutter := _shutter_mat(m)
@@ -530,18 +533,19 @@ func _build_neighbour_row(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 			m.box(upper, Vector3(ucx, sy, z1 + 0.08), Vector3(unit_w - 0.30, 0.90, 0.20), dark_metal)
 			m.quad(upper, Vector3(ucx, sy, z1 + 0.186), Vector2(unit_w - 0.36, 0.84), m.sign_mat(spec.sign, 0.78), false)
 
-		# Upper floor (weathered Malaysian concrete with vertical party fins & rain streaks!)
+		# Upper floor (clean light grey & warm cream Malaysian shophouses with subtle plaster grime!)
 		var n_uf_base := gf_h + 1.18
 		var n_uf_h := uf_h + 0.05
 		var n_uf_cy := n_uf_base + n_uf_h * 0.5
-		m.box(upper, Vector3(ucx, n_uf_cy, (z0 + z1) * 0.5), Vector3(unit_w, n_uf_h, ud), concrete_aged)
+		var nb_wall := concrete_aged if i % 2 == 0 else plaster_alt
+		m.box(upper, Vector3(ucx, n_uf_cy, (z0 + z1) * 0.5), Vector3(unit_w, n_uf_h, ud), nb_wall)
 		m.box(upper, Vector3(ux0, n_uf_cy + 0.12, z1 + 0.16), Vector3(0.24, n_uf_h + 0.40, 0.44), concrete_aged)
 		if i == 0:
 			m.box(upper, Vector3(ux1 - 0.08, n_uf_cy + 0.16, z1 + 0.18), Vector3(0.24, n_uf_h + 0.48, 0.48), concrete_aged)
 		m.box(upper, Vector3(ucx, n_uf_base + 0.08, z1 + 0.14), Vector3(unit_w, 0.14, 0.32), concrete_aged)
 		m.box(upper, Vector3(ucx, n_uf_base + n_uf_h + 0.08, z1 + 0.10), Vector3(unit_w, 0.24, 0.32), concrete_aged)
 		for wx_off in [-1.35, 1.35]:
-			_build_louvre_window(upper, Vector3(ucx + wx_off, n_uf_base + 1.44, z1 + 0.04), 2.10, 1.32, 0.0, m, concrete_aged, steel_mat, dark_metal, (i == 1 and wx_off > 0.0))
+			_build_louvre_window(upper, Vector3(ucx + wx_off, n_uf_base + 1.44, z1 + 0.04), 2.10, 1.32, 0.0, m, nb_wall, steel_mat, dark_metal, (i == 1 and wx_off > 0.0))
 		_build_ac_unit(upper, Vector3(ucx - 1.45, n_uf_base + 0.46, z1 + 0.22), 0.0, m)
 		if i % 2 == 0:
 			_build_ac_unit(upper, Vector3(ucx + 1.50, n_uf_base + 0.44, z1 + 0.22), 0.0, m)

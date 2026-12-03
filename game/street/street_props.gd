@@ -582,7 +582,7 @@ func _build_side_street_continuation(parent: Node3D, m: Mats, cfg: Dictionary) -
 	# Shophouse block continuing north down the side street past the rear service lane (z < -8.60)
 	var x1: float = cfg.unit_max_x + 2.1
 	var z_start: float = cfg.service_lane_z_min - 0.6
-	var concrete_aged := m.weather_mat("concrete_aged_w", "concrete_wall_006", Color("d2d8de"), 0.26, 0.85, 0.90, 0.0, 0.14, 0.20, 0.24, 7.2)
+	var concrete_aged := m.weather_mat("concrete_aged_w", "concrete_wall_006", Color("d6dade"), 0.26, 0.88, 0.88, 0.0, 0.05, 0.09, 0.06, 7.2, 0.35)
 	var dark_metal := m.solid_mat("dark_metal", Color("262a2c"), 0.45, 0.48)
 	var roof_red := m.solid_mat("roof_terracotta", Color("8f4536"), 0.05, 0.72)
 	var shutter := m.ph_pbr_mat("shutter_corrugated", "corrugated_iron", Color("8e9498"), 0.55, 0.62, Vector3(0.45, 0.45, 0.45), true, 0.95)
