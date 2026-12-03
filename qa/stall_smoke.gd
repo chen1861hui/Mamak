@@ -50,6 +50,12 @@ func stock_up():
 	await aim(scene.service.computer.global_position)
 	check(scene._tag()=="computer","purchase computer reachable from kitchen")
 	await use_key(KEY_E)
+	var app = scene.computer_os
+	app.app_buttons.shop.pressed.emit()
+	await physics_frame
+	app.add_buttons.crate.pressed.emit()
+	app.checkout.pressed.emit()
+	await use_key(KEY_ESCAPE)
 	check(scene.service.wallet_sen==scene.Service.START_WALLET_SEN-scene.Service.CRATE_PRICE_SEN and scene.service.delivery.in_transit()==1,"crate bought and in transit")
 	for i in range(1500):
 		if not get_nodes_in_group("dishes").is_empty(): break

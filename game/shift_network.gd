@@ -170,6 +170,8 @@ func _peer_left(id: int) -> void:
 	var w = station_of_peer(id)
 	if w == null:
 		return
+	if shop.service:
+		shop.service.release_computer(w.station)
 	w.peer = 0
 	queued_actions = queued_actions.filter(func(r): return r.station != w.station)
 	if shop.service and shop.service.sale_owner_station() == w.station:
@@ -287,7 +289,7 @@ func _avatar(station: int, view: Transform3D, item: String, folds: int, dt: floa
 		if item!="":
 			var held: Node3D = shop.item_model(person,item,folds)
 			held.name = "Held"
-			held.position = Vector3(0,0.78,0.30) if item=="crate" else Vector3(-0.19,0.95,0.22)
+			held.position = Vector3(0,0.78,0.30) if item in shop.SUPPLY_ITEMS else Vector3(-0.19,0.95,0.22)
 
 func _hide_avatars_except(shown: Array) -> void:
 	for station in avatars:
@@ -362,6 +364,8 @@ func _apply_action(request: Dictionary) -> void:
 		return
 	if worker.hand!=request.hand:
 		return
+	if shop.service.computer_owner == worker.station:
+		return
 	var view: Transform3D = request.view
 	var query := PhysicsRayQueryParameters3D.create(view.origin,view.origin-view.basis.z*shop.REACH,1,[shop.player.get_rid()])
 	var picked: Dictionary = shop.get_world_3d().direct_space_state.intersect_ray(query)
@@ -378,6 +382,27 @@ func _apply_action(request: Dictionary) -> void:
 	shop._act(request.action)
 	shop.actor = shop.local_worker
 	worker.view.global_transform = pose
+
+@rpc("any_peer","call_remote","reliable")
+func computer_click(session: int, action: String, key: String, value: int) -> void:
+	if not active or not multiplayer.is_server() or not shop.service:
+		return
+	var worker = station_of_peer(multiplayer.get_remote_sender_id())
+	if worker == null or shop.service.computer_owner != worker.station or shop.service.computer_session != session:
+		return
+	var message: String = shop.run_computer_action(worker.station, session, action, key, value)
+	if action != "close":
+		computer_notice.rpc_id(worker.peer,session,message)
+
+@rpc("authority","call_remote","reliable")
+func computer_opened(session: int) -> void:
+	if is_guest():
+		shop._show_computer(session)
+
+@rpc("authority","call_remote","reliable")
+func computer_notice(session: int, message: String) -> void:
+	if is_guest() and shop.computer_session == session and shop.computer_os.visible:
+		shop.computer_os.report(message)
 
 func tell_worker(worker, message: String) -> void:
 	if active and worker.peer != 0:
@@ -405,16 +430,28 @@ func _snapshot() -> Dictionary:
 	return data
 
 # The shop state outgrows one UDP datagram once diners, crates and the lorry
-# are in it; compressed it stays under the MTU so a lost fragment cannot drop it.
+# are in it; compressed it normally stays under the MTU, and falls back to a
+# reliable transfer if a busy snapshot still exceeds a single datagram.
 func _send_world() -> void:
 	var raw := var_to_bytes(_snapshot())
 	var packed := raw.compress(FileAccess.COMPRESSION_ZSTD)
+	var use_reliable := packed.size() > 1300
 	for w in stations:
 		if w.peer != 0:
-			receive_world.rpc_id(w.peer,w.station,raw.size(),packed)
+			if use_reliable:
+				receive_world_reliable.rpc_id(w.peer,w.station,raw.size(),packed)
+			else:
+				receive_world.rpc_id(w.peer,w.station,raw.size(),packed)
 
 @rpc("authority","call_remote","unreliable_ordered",2)
 func receive_world(station: int, size: int, packed: PackedByteArray) -> void:
+	_unpack_world(station, size, packed)
+
+@rpc("authority","call_remote","reliable",2)
+func receive_world_reliable(station: int, size: int, packed: PackedByteArray) -> void:
+	_unpack_world(station, size, packed)
+
+func _unpack_world(station: int, size: int, packed: PackedByteArray) -> void:
 	if not is_guest() or not shop.service or size <= 0 or size > 262144 or station < 2 or station > MAX_FRIENDS+1:
 		return
 	var data = bytes_to_var(packed.decompress(size,FileAccess.COMPRESSION_ZSTD))

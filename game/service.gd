@@ -6,12 +6,25 @@ extends Node3D
 const Diner = preload("res://diner.gd")
 const Delivery = preload("res://delivery.gd")
 const Layout = preload("res://layout_v3.gd")
+const ShopStaff = preload("res://shop_staff.gd")
 const PRICE_SEN := 200
 const CRATE_PRICE_SEN := 480
 const CRATE_PORTIONS := 6
 const START_WALLET_SEN := 1000
-const MAX_IN_TRANSIT := 4
+const MAX_IN_TRANSIT := Delivery.MAX_LOAD
 const PLATE_COUNT := 6
+const MAX_PLATE_COUNT := 18
+const EXTRA_PLATE_PRICE_SEN := 100
+const PREMADE_PORTION_PRICE_SEN := 120
+const PREMADE_CRATE_PRICE_SEN := PREMADE_PORTION_PRICE_SEN * CRATE_PORTIONS
+const STAFF_UNLOCK_DAY := 2
+const STAFF_WAGES := {"cashier":300, "dishwasher":250}
+const AWNING_PRICE_SEN := 1800
+const CATALOG := {
+	"crate":{"name":"Tepung roti · 面料箱","unit":"箱","price":CRATE_PRICE_SEN},
+	"premade":{"name":"Doh siap · 成品面团箱","unit":"箱","price":PREMADE_CRATE_PRICE_SEN},
+	"plates":{"name":"Pinggan · 备份盘子","unit":"个","price":EXTRA_PLATE_PRICE_SEN},
+}
 const TUTORIAL_GUESTS := 3
 const EAT_TIME := 6.0
 const PATIENCE_QUEUE := 60.0
@@ -23,6 +36,7 @@ const OPEN_MINUTE := 16*60 + 30
 const CLOSING_MINUTE := 22*60
 const TILL_SPOT := Layout.TILL_SPOT
 const TILL_QUEUE_STEP := Layout.TILL_QUEUE_STEP
+const NPC_CASHIER_STATION := -10
 const CHANGE_DENOMS := [10, 20, 50, 100, 500, 1000]
 const SALE_TIME_LIMIT := 25.0
 const DRAWER_CLOSED_Z := -0.04
@@ -52,12 +66,26 @@ var paid_today := 0
 var walked_out := 0
 var lost_at_open := 0
 var bowl_stock := 0
+var premade_stock := 0
 var plate_stock := PLATE_COUNT
+var plate_capacity := PLATE_COUNT
+var ordered_plates := 0
 var closed := false
 var bankrupt := false
 var summary := {}
 var guests: Array = []
 var delivery := Delivery.new()
+var staff := ShopStaff.new()
+var computer_owner := 0
+var computer_session := 0
+var cart := {}
+var cart_revision := 0
+var next_delivery_order := 1
+var awning_open := false
+var wage_commitments := {}
+var wages_sen := 0
+var opening_wallet_sen := START_WALLET_SEN
+var ledger: Array = []
 var ticket: StaticBody3D
 var ticket_cards: Array[Node3D] = []
 var clipped_orders: Array = []
@@ -84,6 +112,8 @@ func build(owner_shop, shop_art, grill: Node3D) -> void:
 	art = shop_art
 	add_child(delivery)
 	delivery.build(self,art)
+	add_child(staff)
+	staff.setup(self,shop)
 	var green: Material = art.material("31564b")
 	var steel: Material = art.material("a2aaa7",0.45,0.36)
 	till = art.surface(self,Layout.TILL_POS,Layout.TILL_SIZE,"till")
@@ -232,7 +262,7 @@ func _build_ticket_rail(grill: Node3D, steel: Material, green: Material) -> void
 	var paper := StandardMaterial3D.new()
 	paper.albedo_color = Color("e6dcc2")
 	paper.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var count := Layout.active_table_numbers().size()
+	var count := Layout.TABLES.size()
 	var pitch := width/count
 	for i in range(count):
 		var x := width*0.5 - pitch*(i+0.5)
@@ -308,6 +338,7 @@ func tick(dt: float) -> void:
 		_arrivals(dt)
 	for g in guests.duplicate():
 		_tick_guest(g,dt)
+	_tick_staff(dt)
 	_tick_sale(dt)
 	advance_till_visuals(dt)
 	if opened_today and not open and guests.is_empty():
@@ -316,6 +347,7 @@ func tick(dt: float) -> void:
 		bankrupt = true
 		open = false
 		active_sale = {}
+		computer_owner = 0
 		summary = _summary()
 		announce("店铺经营结束。")
 	refresh()
@@ -431,13 +463,13 @@ func _make_guest(uid: int):
 	return g
 
 func free_table() -> int:
-	for number in Layout.active_table_numbers():
+	for number in active_tables():
 		if table_free(number):
 			return number
 	return 0
 
 func table_free(number: int) -> bool:
-	if Layout.is_locked_table(number) or not Layout.TABLES.has(number):
+	if table_locked(number) or not Layout.TABLES.has(number):
 		return false
 	for g in guests:
 		if g.table == number and g.stage >= Diner.Stage.ARRIVING and g.stage <= Diner.Stage.EATING:
@@ -568,11 +600,18 @@ func waiting_at_till_count() -> int:
 	return till_waiting_guests().size()
 
 func _close_day() -> void:
+	if closed:
+		return
 	closed = true
 	open = false
+	active_sale = {}
+	computer_owner = 0
+	wages_sen = wages_due()
+	wallet_sen -= wages_sen
 	if not past_closing():
 		art.daylight.set_minutes(CLOSING_MINUTE)
 	summary = _summary()
+	ledger.append(ledger_row())
 	announce("第 %d 天收档。" % day)
 
 func out_of_business() -> bool:
@@ -586,12 +625,12 @@ func out_of_business() -> bool:
 func _summary() -> Dictionary:
 	var crates: int = shop.crate_portions()
 	var table_dirty := 0
-	for number in Layout.active_table_numbers():
+	for number in active_tables():
 		table_dirty += shop.table_dishes(number).size()
 	return {"day":day,"served":paid_today,"walked_out":walked_out,"revenue":revenue_sen,"spend":spend_sen,"wallet":wallet_sen,
 		"bowl":bowl_stock,"crate_portions":crates,"transit":delivery.in_transit(),"lost":shop.lost-lost_at_open,
 		"leftovers":shop.leftover_food(),"dirty":table_dirty,
-		"clean_plates":plate_stock,"dirty_plates":shop.dirty_plate_count()}
+		"clean_plates":plate_stock,"dirty_plates":shop.dirty_plate_count(),"wages":wages_sen}
 
 func start_next_day() -> void:
 	if not closed or bankrupt:
@@ -604,6 +643,9 @@ func start_next_day() -> void:
 	arrival_timer = 0.0
 	revenue_sen = 0
 	spend_sen = 0
+	wages_sen = 0
+	wage_commitments = staff.hired.duplicate()
+	opening_wallet_sen = wallet_sen
 	paid_today = 0
 	walked_out = 0
 	lost_at_open = shop.lost
@@ -615,20 +657,146 @@ func start_next_day() -> void:
 	art.daylight.set_minutes(OPEN_MINUTE)
 	refresh()
 
-# ---- player actions (run on the host for whichever station acted) ----
+# ---- kitchen computer (host only) ----
 
-func buy_crate() -> String:
-	if closed:
-		return "今天已收档。"
-	if delivery.in_transit() >= MAX_IN_TRANSIT:
-		return "已有 %d 箱在路上，等 abang 送到再订。" % delivery.in_transit()
-	if wallet_sen < CRATE_PRICE_SEN:
-		return "钱箱只剩 RM %.2f，不够订一箱面料（RM %.2f）。" % [wallet_sen/100.0,CRATE_PRICE_SEN/100.0]
-	wallet_sen -= CRATE_PRICE_SEN
-	spend_sen += CRATE_PRICE_SEN
-	delivery.order(1)
+func open_computer(station: int) -> bool:
+	if station <= 0 or computer_owner != 0 or closed or bankrupt:
+		return false
+	computer_owner = station
+	computer_session += 1
+	return true
+
+func release_computer(station: int) -> void:
+	if computer_owner == station:
+		computer_owner = 0
+
+func computer_action(station: int, session: int, action: String, key: String, value: int) -> String:
+	if computer_owner == 0 or station != computer_owner or session != computer_session or closed or bankrupt:
+		return ""
+	match action:
+		"close":
+			release_computer(station)
+		"add", "remove":
+			return _change_cart(key, 1 if action == "add" else -1)
+		"checkout":
+			return _checkout(value)
+		"hire", "fire":
+			return _set_staff(key, action == "hire")
+		"awning":
+			return _buy_awning()
+	return ""
+
+func cart_total() -> int:
+	var total := 0
+	for sku in CATALOG:
+		total += cart.get(sku, 0) * CATALOG[sku].price
+	return total
+
+func available_plate_space() -> int:
+	return MAX_PLATE_COUNT - plate_capacity - ordered_plates
+
+func _change_cart(sku: String, delta: int) -> String:
+	if not CATALOG.has(sku):
+		return ""
+	var before: int = cart.get(sku, 0)
+	var quantity := clampi(before + delta, 0, available_plate_space() if sku == "plates" else MAX_IN_TRANSIT)
+	if quantity == before:
+		return "已达到订购上限。" if delta > 0 else ""
+	if quantity > 0:
+		cart[sku] = quantity
+	else:
+		cart.erase(sku)
+	cart_revision += 1
+	return ""
+
+func _checkout(revision: int) -> String:
+	if revision != cart_revision or cart.is_empty():
+		return "购物车已更新。"
+	var packages := []
+	for sku in ["crate", "premade"]:
+		for i in range(cart.get(sku, 0)):
+			packages.append({"sku":sku, "units":1, "order":next_delivery_order})
+	var extra: int = cart.get("plates", 0)
+	if extra > 0:
+		if extra > available_plate_space():
+			return "盘架最多容纳 %d 个盘子。" % MAX_PLATE_COUNT
+		packages.append({"sku":"plates", "units":extra, "order":next_delivery_order})
+	if packages.size() + delivery.in_transit() > MAX_IN_TRANSIT:
+		return "货车最多装 %d 箱。请减少数量或等送到后再结账。" % MAX_IN_TRANSIT
+	var total := cart_total()
+	if total > wallet_sen:
+		return "钱箱余额不够。"
+	wallet_sen -= total
+	spend_sen += total
+	ordered_plates += extra
+	delivery.order(packages)
+	next_delivery_order += 1
+	cart.clear()
+	cart_revision += 1
 	refresh()
-	return "已订 1 箱面料（%d 份）· −RM %.2f · 约 %d 秒后送到后门" % [CRATE_PORTIONS,CRATE_PRICE_SEN/100.0,delivery.eta()]
+	return "订单已付款 · RM %.2f · abang 将送到后门" % (total / 100.0)
+
+func drop_supply(spot: Vector3, package: Dictionary) -> void:
+	var item: String = package.sku
+	var units: int = package.units if item == "plates" else CRATE_PORTIONS
+	shop.drop_supply(spot, item, units)
+
+func add_plate_delivery(count: int) -> String:
+	ordered_plates -= count
+	plate_capacity += count
+	plate_stock += count
+	refresh()
+	return "已补入 %d 个新盘子 · 盘架容量 %d" % [count,plate_capacity]
+
+func wages_due() -> int:
+	var total := 0
+	for role in wage_commitments:
+		total += STAFF_WAGES[role]
+	return total
+
+func _set_staff(role: String, hire: bool) -> String:
+	if not STAFF_WAGES.has(role) or day < STAFF_UNLOCK_DAY or staff.hired.has(role) == hire:
+		return ""
+	if hire:
+		var new_wage: int = 0 if wage_commitments.has(role) else STAFF_WAGES[role]
+		if wallet_sen < wages_due() + new_wage:
+			return "钱箱余额不够支付今日工资。"
+		wage_commitments[role] = true
+	staff.set_hired(role, hire)
+	return "已聘用 · 工资收档结算" if hire else "已解雇 · 今天的工资仍会结算"
+
+func _tick_staff(dt: float) -> void:
+	staff.tick(dt)
+
+func _buy_awning() -> String:
+	if awning_open:
+		return ""
+	if wallet_sen < AWNING_PRICE_SEN:
+		return "钱箱余额不够购买雨棚。"
+	wallet_sen -= AWNING_PRICE_SEN
+	spend_sen += AWNING_PRICE_SEN
+	_apply_awning(true)
+	return "雨棚已开放 · 09–11 桌现在可以接客"
+
+func _apply_awning(unlocked: bool) -> void:
+	if unlocked == awning_open:
+		return
+	awning_open = unlocked
+	for number in Layout.TABLES:
+		if Layout.is_locked_table(number):
+			art.show_expansion_table(shop.tables[number], unlocked)
+
+func active_tables() -> Array[int]:
+	return Layout.active_table_numbers(awning_open)
+
+func table_locked(number: int) -> bool:
+	return not awning_open and Layout.is_locked_table(number)
+
+func ledger_row() -> Dictionary:
+	return {"day":day, "revenue":revenue_sen, "spend":spend_sen, "wages":wages_sen,
+		"walked_out":walked_out, "opening":opening_wallet_sen, "wallet":wallet_sen}
+
+# ---- player actions (run on the host for whichever station acted) ----
 
 func toggle_sign() -> String:
 	if closed:
@@ -718,7 +886,7 @@ func accept_meal(table_number: int, dish: StaticBody3D) -> bool:
 	return false
 
 func refuse_meal_reason(table_number: int) -> String:
-	if Layout.is_locked_table(table_number):
+	if table_locked(table_number):
 		return "%02d 桌属于雨棚扩建区，暂未开放。" % table_number
 	var g = guest_at_table(table_number)
 	if g == null:
@@ -775,6 +943,11 @@ func is_sale_active() -> bool:
 
 func sale_owner_station() -> int:
 	return int(active_sale.get("station", 0)) if not active_sale.is_empty() else 0
+
+func sale_owner_label(station: int) -> String:
+	if station == NPC_CASHIER_STATION or station <= 0:
+		return "收银员"
+	return "%d 号工位" % station
 
 func is_till_busy_for(station: int) -> bool:
 	return not active_sale.is_empty() and int(active_sale.get("station", 0)) != station
@@ -996,7 +1169,7 @@ func qr_prompt(viewpoint: Vector3, station := 1) -> String:
 	if not at_register(viewpoint):
 		return "BAYAR · DuitNow QR 立牌　｜　绕到收银台内侧操作"
 	if is_till_busy_for(station):
-		return "收银中 · 其他同事正在使用柜台"
+		return "收银中 · %s正在使用柜台" % sale_owner_label(sale_owner_station())
 	var g = _paying_guest()
 	if g == null:
 		return "DuitNow QR 立牌 · 暂无待结客人"
@@ -1009,8 +1182,10 @@ func collect(viewpoint: Vector3, station := 1) -> String:
 	var res := start_sale(station, viewpoint)
 	return str(res.get("message", ""))
 
-func pour_crate(portions: int) -> String:
+func pour_crate(portions: int, premade := false) -> String:
 	bowl_stock += portions
+	if premade:
+		premade_stock += portions
 	refresh()
 	return "倒入 %d 份面料 · 碗里共 %d 份" % [portions,bowl_stock]
 
@@ -1029,7 +1204,7 @@ func take_plate() -> bool:
 	return true
 
 func return_plate() -> void:
-	plate_stock = mini(plate_stock + 1, PLATE_COUNT)
+	plate_stock = mini(plate_stock + 1, plate_capacity)
 	refresh()
 
 # ---- text for HUD and in-world screens ----
@@ -1072,7 +1247,7 @@ func objective() -> String:
 			return delivery.status_text() if delivery.status_text() != "" else "等 abang 送货"
 		if not guests.is_empty():
 			return _guest_line(guests[0])
-		return "到厨房后角的采购电脑，按 E 订一箱面料（RM %.2f）" % (CRATE_PRICE_SEN/100.0)
+		return "到厨房后角的采购电脑按 E → 采购 → 面料箱 +1 → 结账（RM %.2f）" % (CRATE_PRICE_SEN/100.0)
 	if crates > 0 and bowl_stock <= 0:
 		return "去后门把面料箱搬进店，对准面料碗按 E 倒入"
 	if not opened_today:
@@ -1084,7 +1259,7 @@ func objective() -> String:
 	return "已挂 TUTUP · 店里没有客人"
 
 func computer_prompt() -> String:
-	return "E 订一箱面料（%d 份 · RM %.2f）　｜　钱箱 RM %.2f · 在途 %d 箱" % [CRATE_PORTIONS,CRATE_PRICE_SEN/100.0,wallet_sen/100.0,delivery.in_transit()]
+	return "电脑 · 使用中" if computer_owner != 0 else "E 打开店铺电脑 · Kedai Mamak"
 
 func refresh() -> void:
 	clipped_orders = clipped_orders.filter(func(uid):
@@ -1103,7 +1278,8 @@ func refresh() -> void:
 		word.text = "BUKA" if open else "TUTUP"
 		word.modulate = Color("2f6b3f") if open else Color("a33a2c")
 	_refresh_pos_screen()
-	screen_text.text = "BEKALAN  ·  LORI ABANG\nTepung roti  %d bola\nRM %.2f / kotak\n\nBaki      RM %.2f\nDalam jalan   %d kotak" % [CRATE_PORTIONS,CRATE_PRICE_SEN/100.0,wallet_sen/100.0,delivery.in_transit()]
+	screen_text.text = "KEDAI MAMAK\nSistem Kedai\n\nBaki      RM %.2f\nDalam jalan   %d kotak\n\n%s" % [
+		wallet_sen/100.0,delivery.in_transit(),"Sedang digunakan" if computer_owner else "E  ·  Buka"]
 	shop.show_bowl(bowl_stock)
 	shop.show_stack(plate_stock)
 
@@ -1113,8 +1289,7 @@ func _refresh_pos_screen() -> void:
 	var paying = _paying_guest()
 	var lines := PackedStringArray()
 	if is_sale_active():
-		var owner := sale_owner_station()
-		var hdr := "POS BAYAR · 收银中 (%d号)" % owner if owner > 0 else "POS BAYAR · 收银中"
+		var hdr := "POS BAYAR · 收银中 (%s)" % sale_owner_label(sale_owner_station())
 		lines.append(hdr)
 		lines.append("#%03d  T%02d" % [int(active_sale.ticket_no), int(active_sale.table)])
 		for it in active_sale.get("items", []):
@@ -1164,17 +1339,30 @@ func _refresh_pos_screen() -> void:
 
 # ---- persistence and replication ----
 
-func capture() -> Dictionary:
+func capture(live := false) -> Dictionary:
 	var crowd := []
 	for g in guests:
 		crowd.append(g.capture())
-	return {"day":day,"target":target_guests,"open":open,"opened":opened_today,"spawned":spawned,
+	var data := {"day":day,"target":target_guests,"open":open,"opened":opened_today,"spawned":spawned,
 		"ticket_no":next_ticket,"uid":next_uid,"turns":till_turns,"arrival":arrival_timer,
 		"wallet":wallet_sen,"revenue":revenue_sen,"spend":spend_sen,"paid":paid_today,"walked_out":walked_out,"lost_at_open":lost_at_open,
 		"bowl":bowl_stock,"plates":plate_stock,"closed":closed,"bankrupt":bankrupt,"summary":summary,"guests":crowd,
 		"clipped_orders":clipped_orders.duplicate(),"delivery":delivery.capture(),
-		"active_sale":active_sale.duplicate(true),"drawer_pulse":drawer_pulse_left,"slip_anim":slip_anim_left,
-		"qr_flash":qr_flash_left,"sale_seq":sale_seq}
+		"computer":{"owner":computer_owner if live else 0,"cart":cart.duplicate(),"revision":cart_revision,
+			"next_order":next_delivery_order,"premade":premade_stock,"plate_capacity":plate_capacity,"ordered_plates":ordered_plates,
+			"awning":awning_open,"staff":staff.capture(),"wage_commitments":wage_commitments.duplicate(),"wages":wages_sen,
+			"opening_wallet":opening_wallet_sen,"ledger":ledger.duplicate(true)}}
+	if not active_sale.is_empty():
+		data["active_sale"] = active_sale.duplicate(true)
+	if drawer_pulse_left > 0.0:
+		data["drawer_pulse"] = drawer_pulse_left
+	if slip_anim_left > 0.0:
+		data["slip_anim"] = slip_anim_left
+	if qr_flash_left > 0.0:
+		data["qr_flash"] = qr_flash_left
+	if sale_seq > 0:
+		data["sale_seq"] = sale_seq
+	return data
 
 func apply(state: Dictionary, animate_dt := 0.0) -> void:
 	day = state.day
@@ -1226,4 +1414,18 @@ func apply(state: Dictionary, animate_dt := 0.0) -> void:
 		var sale_guest = guest_by_uid(int(active_sale.get("guest_uid", 0)))
 		if sale_guest == null or sale_guest.stage != Diner.Stage.PAYMENT or sale_guest.paid:
 			active_sale = {}
+	var terminal: Dictionary = state.get("computer", {})
+	computer_owner = terminal.get("owner", 0)
+	cart = terminal.get("cart", {}).duplicate()
+	cart_revision = terminal.get("revision", 0)
+	next_delivery_order = terminal.get("next_order", 1)
+	premade_stock = terminal.get("premade", 0)
+	plate_capacity = terminal.get("plate_capacity", PLATE_COUNT)
+	ordered_plates = terminal.get("ordered_plates", 0)
+	_apply_awning(terminal.get("awning", false))
+	staff.apply(terminal.get("staff", {}), animate_dt)
+	wage_commitments = terminal.get("wage_commitments", {}).duplicate()
+	wages_sen = terminal.get("wages", 0)
+	opening_wallet_sen = terminal.get("opening_wallet", wallet_sen - revenue_sen + spend_sen + wages_sen)
+	ledger = terminal.get("ledger", [ledger_row()] if closed else []).duplicate(true)
 	refresh()

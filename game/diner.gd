@@ -91,9 +91,14 @@ func _pose(walk_dt: float) -> void:
 		person.reach()
 
 func capture() -> Dictionary:
-	return {"uid":uid,"number":number,"table":table,"entry":entry,"stage":stage,"eat":eating_time,"served":served_id,
-		"turn":till_turn,"paid":paid,"thanks":thanks_timer,"path":path.duplicate(),"pos":position,"yaw":rotation.y,
+	var data := {"uid":uid,"number":number,"table":table,"entry":entry,"stage":stage,"eat":eating_time,"served":served_id,
+		"turn":till_turn,"path":path.duplicate(),"pos":position,"yaw":rotation.y,
 		"patience":patience,"patience_limit":patience_limit}
+	if paid:
+		data["paid"] = true
+	if thanks_timer > 0.0:
+		data["thanks"] = thanks_timer
+	return data
 
 func apply(state: Dictionary, animate_dt := 0.0) -> void:
 	number = state.number

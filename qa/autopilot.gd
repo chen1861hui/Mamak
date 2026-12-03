@@ -46,6 +46,38 @@ func press(code := KEY_E) -> void:
 	# A guest's action makes a round trip through the host before it shows up.
 	await frames(14 if networked else 2)
 
+func open_computer() -> bool:
+	await stand(Vector3(-3.9,0.87,-1.75),shop.service.computer.global_position)
+	await press()
+	return await wait_for(func(): return shop.computer_os.visible)
+
+func click(button: Button) -> void:
+	button.pressed.emit()
+	await frames(14 if networked else 2)
+
+func wait_for(condition: Callable) -> bool:
+	for i in range(120 if networked else 1):
+		if condition.call():
+			return true
+		await tree.physics_frame
+	return condition.call()
+
+func order_crate() -> bool:
+	if not await open_computer():
+		return false
+	var app = shop.computer_os
+	await click(app.app_buttons.shop)
+	if not shop.service.cart.has("crate"):
+		await click(app.add_buttons.crate)
+	if not await wait_for(func(): return shop.service.cart.has("crate")):
+		await press(KEY_ESCAPE)
+		return false
+	var before: int = shop.service.spend_sen
+	await click(app.checkout)
+	var purchased := await wait_for(func(): return shop.service.spend_sen > before)
+	await press(KEY_ESCAPE)
+	return purchased
+
 func swipe(points: Array) -> void:
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
@@ -267,7 +299,7 @@ func front_step() -> String:
 			return _do("take clean plate")
 	# A guest waits at the door while every table still has dirty plates.
 	if not guests_in([Stage.QUEUE]).is_empty() and s.free_table()==0:
-		for number in Layout.active_table_numbers():
+		for number in s.active_tables():
 			if s.guest_at_table(number)==null and not shop.table_dishes(number).is_empty():
 				var plate: Node3D = shop.table_dishes(number)[0]
 				await stand(Layout.TABLES[number].stand,plate.global_position)
@@ -284,16 +316,15 @@ func front_step() -> String:
 		await press()
 		return _do("lift crate")
 	if portions_on_hand() < mini(guests_still_to_feed(),s.CRATE_PORTIONS) and s.wallet_sen >= s.CRATE_PRICE_SEN and s.delivery.in_transit()==0:
-		await stand(Vector3(-3.9,0.87,-1.75),s.computer.global_position)
-		await press()
-		return _do("order crate")
+		if await order_crate():
+			return _do("order crate")
 	# The host opens the shop; a friend's stale view would flip it straight back.
 	if not networked and not s.opened_today and s.bowl_stock > 0 and not s.past_closing():
 		await stand(SIGN_STAND,s.sign_board.global_position)
 		await press()
 		return _do("flip BUKA")
 	if (s.plate_stock == 0 or not dishes("dirty").is_empty()) and not shop.dishwash.has_plate:
-		for number in Layout.active_table_numbers():
+		for number in s.active_tables():
 			if s.guest_at_table(number)==null and not shop.table_dishes(number).is_empty():
 				var plate: Node3D = shop.table_dishes(number)[0]
 				if plate.get_meta("item") == "dirty":

@@ -102,11 +102,18 @@ func host_first_half():
 	check(not shop.start.text.begins_with("继续"),"fresh save folder starts a new first day")
 	shop.network.open_room()
 	await expect(func(): return shop.network.active,"opened room")
+	check(await bot.open_computer(),"host opened the kitchen desktop")
 	mark("open")
 	await expect(func(): return shop.network.online_count() == friends,"%d friends joined" % friends,40)
 	var stations: Array = shop.network.stations.filter(func(w): return w.peer != 0).map(func(w): return w.station)
 	check(stations.size() == friends and Array(stations) == range(2,friends+2),"friends hold stations %s" % [stations])
 	var s = shop.service
+	mark("computer-test-ready")
+	await expect(func(): return marked("computer-refused"),"friend could not open the host's terminal",30)
+	await bot.press(KEY_ESCAPE)
+	mark("computer-released")
+	await expect(func(): return marked("computer-purchased"),"friend checked out through the host's terminal",30)
+	check(s.wallet_sen == s.START_WALLET_SEN-s.CRATE_PRICE_SEN and s.cart.is_empty(),"only the authorized guest's checkout charged the host")
 	await work_until(func(): return s.delivery.in_transit() > 0,"a crate was ordered on the computer",30)
 	await work_until(func(): return s.opened_today,"crate carried in, poured and shop opened",90)
 	await work_until(func(): return s.paid_today >= 1 and not bot.guests_in([Stage.COOKING,Stage.CARRY_NOTE,Stage.HEARD,Stage.GREETING]).is_empty(),"first diner paid while the next order is in the kitchen",240)
@@ -162,6 +169,19 @@ func friend_run():
 	var station: int = shop.network.my_station
 	check(station == n+1,"friend %d works station %d" % [n,station])
 	check(shop.mirrored,"a friend's copy never writes a business save")
+	if n == 1:
+		await expect(func(): return marked("computer-test-ready"),"all friends joined before checking the terminal")
+		await expect(func(): return shop.service.computer_owner == 1,"host's computer lock replicates")
+		await bot.stand(Vector3(-3.9,0.87,-1.75),shop.service.computer.global_position)
+		await bot.press()
+		await expect(func(): return shop.notice.contains("使用中"),"host tells the friend the computer is in use",5)
+		check(not shop.computer_os.visible,"E cannot open the computer while the host uses it")
+		mark("computer-refused")
+		await expect(func(): return marked("computer-released"),"host released the computer")
+		check(await bot.order_crate(),"friend's UI places an order by RPC after the host releases it")
+		mark("computer-purchased")
+	else:
+		await expect(func(): return marked("computer-purchased"),"computer checkout replicated before shift")
 	await work_until(func(): return marked("host-quit") and not shop.network.active,"worked until the host left",300)
 	await expect(func(): return marked("host-reopened"),"host came back",60)
 	var held: String = str_to_var(FileAccess.get_file_as_string(marker_dir.path_join("host-expect"))).workers[station-1].hand
