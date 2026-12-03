@@ -70,7 +70,7 @@
 
 使用真实人体与物件比例、朴素的街坊店材质和可读的工位照明。人物将沿写实游戏建模方向制作。早期概念图保存在 art-direction，仅供参考；当前画质以实际 Windows 渲染为准。
 
-Codex 制作的室内包括圆饼与折饼、铁板、开架不锈钢备料台、水磨石地面和浅绿墙砖。Antigravity 制作的街景包括奶油色外墙、绿色腰线、五脚基和邻店的立体收银台，日照与店内外照明随时钟转变。当前顾客、送货员和玩家替身使用 Quaternius CC0 低多边形模型。写实 MakeHuman/MPFB 人物在 `people` 分支打磨，等用户确认后再接入。素材出处见 [室内与人物](game/art/CREDITS.md) 和 [街景](game/street/CREDITS.md)。
+Codex 制作的室内包括圆饼与折饼、铁板、开架不锈钢备料台、水磨石地面和浅绿墙砖。Antigravity 制作的街景包括奶油色外墙、绿色腰线、五脚基和邻店的立体收银台，日照与店内外照明随时钟转变。顾客、送货员 abang、联机替身和路人使用三款写实 MakeHuman/MPFB 人物，动作来自 Quaternius。素材出处见 [人物](game/people/CREDITS.md)、[室内](game/art/CREDITS.md) 和 [街景](game/street/CREDITS.md)。人物署名随 PCK 打包。
 
 ### 玩家提供的《Japanese Ramen Simulator》参考
 
@@ -93,7 +93,7 @@ Codex 制作的室内包括圆饼与折饼、铁板、开架不锈钢备料台�
 | [dishwash.gd](game/dishwash.gd)、[guest_mood.gd](game/guest_mood.gd) | 右后角水槽模型与洗盘状态、脏盘油污外观、盘叠数量显示；等待客人头顶绿→黄→红心情条 |
 | [delivery.gd](game/delivery.gd) | abang 的货车：沿后巷开到后门外、逐箱卸货、离开 |
 | [shift_network.gd](game/shift_network.gd) | 四人建房、按玩家 ID 认回工位、主机执行互动（含洗盘）、压缩快照同步（可用 `MAMAK_PORT` 覆盖端口） |
-| [person_rig.gd](game/art/person_rig.gd) | Quaternius 人物骨架和姿势，由顾客、玩家替身及 abang 共用 |
+| [person_mh.gd](game/people/person_mh.gd) | MakeHuman/MPFB 人物骨架、服装配色和站、走、坐、伸手、搬箱姿势 |
 | [stall_art.gd](game/stall_art.gd)、[室内资产](game/art/) | V3 建筑与桌位、室内材质、厨具和食物外观 |
 | [stall_daylight.gd](game/stall_daylight.gd)、[街景资产](game/street/) | 营业时钟、日照、天光、店内外灯光与街景 |
 | [qa/regress.ps1](qa/regress.ps1) | 一键回归：练习、出餐、完整营业日、盘子与洗碗、客人耐心与流失、街角布局与路线、退出重开矩阵（含水槽洗到一半和耐心耗尽前）、边界、四人联机（支持 `-Port`） |

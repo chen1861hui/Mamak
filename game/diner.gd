@@ -59,9 +59,15 @@ func walk(dt: float) -> bool:
 
 func settle(yaw: float) -> void:
 	rotation.y = yaw
-	person.pose(seated(),0.0)
+	_pose(0.0)
 	target.position.y = 0.70 if seated() else 0.96
 	update_mood()
+
+func _pose(walk_dt: float) -> void:
+	var arriving_at_till: bool = stage == Stage.PAYMENT and walk_dt == 0.0 and person.current == &"Walk"
+	person.pose(seated(), walk_dt)
+	if arriving_at_till:
+		person.reach()
 
 func capture() -> Dictionary:
 	return {"uid":uid,"number":number,"table":table,"entry":entry,"stage":stage,"eat":eating_time,"served":served_id,
@@ -85,6 +91,6 @@ func apply(state: Dictionary, animate_dt := 0.0) -> void:
 	if seated():
 		settle(rotation.y)
 	else:
-		person.pose(false,animate_dt if moved else 0.0)
+		_pose(animate_dt if moved else 0.0)
 		target.position.y = 0.96
 		update_mood()

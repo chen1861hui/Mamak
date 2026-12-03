@@ -31,16 +31,17 @@ const SERVICE_LANE_Z_MIN := -8.60
 const SERVICE_LANE_Z_MAX := -3.20
 
 # Player walkable bounds (five-foot way + service lane + kerb strip, out of traffic)
+# Matches the inner faces of the PlayableBounds StaticBody3D perimeter walls minus capsule radius (0.29 m).
 const PLAYER_X_MIN := -5.65
-const PLAYER_X_MAX := 11.10
+const PLAYER_X_MAX := 10.66
 const PLAYER_Z_MIN := -7.20
-const PLAYER_Z_MAX := 9.25
+const PLAYER_Z_MAX := 8.61
 
 # Network validation bounds (slightly wider than player bounds)
-const VALID_X_MIN := -6.2
-const VALID_X_MAX := 11.8
-const VALID_Z_MIN := -7.8
-const VALID_Z_MAX := 9.8
+const VALID_X_MIN := -6.20
+const VALID_X_MAX := 11.20
+const VALID_Z_MIN := -7.80
+const VALID_Z_MAX := 9.20
 
 # Left-side staff aisle & stations (party wall inner face at x = -5.88)
 const STAFF_AISLE_X := -5.35

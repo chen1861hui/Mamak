@@ -60,11 +60,11 @@ func build(owner_service, shop_art) -> void:
 		var crate: Node3D = art.crate(truck)
 		crate.position = Vector3(-0.35-i*0.56,0.69,0)
 		bed_crates.append(crate)
-	abang = preload("res://customer.gd").new()
+	abang = preload("res://people/person_mh.gd").new()
 	add_child(abang)
-	abang.build(art,"c58f2e")
+	abang.build(art,"df9b29")
 	abang_crate = art.crate(abang)
-	abang_crate.position = Vector3(0,0.86,0.30)
+	abang_crate.position = Vector3(0,0.97,0.37)
 	_pose()
 
 func order(crates: int) -> void:
@@ -173,6 +173,7 @@ func _pose() -> void:
 	abang.position = tail.lerp(stop,progress)
 	abang.rotation.y = atan2(heading.x,heading.z)
 	abang.pose(false,stride)
+	abang.carry_crate(carrying)
 	abang_crate.visible = carrying
 
 func capture() -> Dictionary:
