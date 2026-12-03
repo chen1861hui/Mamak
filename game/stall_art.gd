@@ -197,12 +197,12 @@ func build(stall: Node3D) -> Dictionary:
 			digits.rotation.y = PI if side < 0 else 0.0
 		if number <= 6:
 			Interior.dining(table, number, Layout.TABLE_SIZE)
-		else:
-			street.dress_exterior_table(table, number, spec.locked)
+			continue
+		street.dress_exterior_table(table, number, spec.locked)
 	return stations
 
 func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, _cream: Material, metal: Material, dark: Material, _steel: Material, _red: Material) -> void:
-	# Keep Codex's interior terrazzo floor (+8mm above exterior paving to prevent z-fighting).
+	# Interior floor (+8mm above exterior paving to prevent z-fighting with five-foot way).
 	var tile := Interior.floor_finish()
 	box(stall, Vector3(0.0, -0.042, 1.68), Vector3(12.2, 0.10, 9.76), tile)
 	# Ground-floor structural walls (back wall split around back door, left party wall, right kitchen wall).

@@ -74,17 +74,34 @@ void fragment() {
 	shade *= (1.0 - grime);
 
 	// Optional tropical rainwater streaking cascading down from parapet/ledges
+	float streak = 0.0;
 	if (rain_streak_strength > 0.001) {
 		float horiz_coord = (an.x > an.z) ? w_pos.z : w_pos.x;
 		float s_col = vnoise(vec2(horiz_coord * 2.4, 3.7)) * 0.65 + vnoise(vec2(horiz_coord * 6.8, 9.1)) * 0.35;
 		float below_top = smoothstep(drip_top_y - 2.6, drip_top_y, w_pos.y);
-		float streak = smoothstep(0.42, 0.85, s_col) * below_top * (1.0 - an.y) * rain_streak_strength;
+		streak = smoothstep(0.42, 0.85, s_col) * below_top * (1.0 - an.y) * rain_streak_strength;
 		shade *= (1.0 - streak);
 	}
 
-	vec3 base_alb = mix(vec3(1.0), alb, albedo_strength);
+	// For full-albedo ground materials (asphalt/tiles, albedo_strength >= 0.99), use full RGB albedo.
+	// For painted architectural walls (albedo_strength < 0.99), normalize texture luma against its
+	// low-mip average so plaster/concrete adds only neutral light albedo variation (zero darkening
+	// or tan/brown hue shift) while retaining full normal & roughness surface grime.
+	vec3 base_alb;
+	if (albedo_strength >= 0.99) {
+		base_alb = alb;
+	} else {
+		vec3 alb_avg = textureLod(albedo_tex, uv_x, 6.0).rgb * blend.x
+			+ textureLod(albedo_tex, uv_y, 6.0).rgb * blend.y
+			+ textureLod(albedo_tex, uv_z, 6.0).rgb * blend.z;
+		const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+		float detail = (dot(alb, LUMA) / max(dot(alb_avg, LUMA), 0.05)) - 1.0;
+		float light_var = clamp(1.0 + detail * albedo_strength * 0.45, 0.86, 1.12);
+		base_alb = vec3(light_var);
+	}
+
 	ALBEDO = base_alb * tint.rgb * shade;
-	ROUGHNESS = clamp(rgh * roughness_scale + grime * 0.25 - macro * 0.08, 0.18, 0.98);
+	ROUGHNESS = clamp(rgh * roughness_scale + grime * 0.35 + streak * 0.45 - macro * 0.08, 0.18, 0.98);
 	METALLIC = metallic_val;
 	NORMAL_MAP = nrm;
 	NORMAL_MAP_DEPTH = normal_strength;
