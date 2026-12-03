@@ -288,5 +288,5 @@ static func cook_light(light: OmniLight3D) -> void:
 	if light.shadow_enabled:
 		light.shadow_bias = 0.023
 		light.shadow_normal_bias = 0.55
-		light.light_size = 0.105
-		light.omni_range = 5.5
+		light.light_size = 0.18
+		light.omni_range = 6.6

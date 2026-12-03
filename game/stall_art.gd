@@ -232,11 +232,11 @@ func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, _cream
 		for lx in [-2.6, 1.4, 4.6]:
 			Interior.batten(self,stall,Vector3(lx,3.22,lz),metal,daylight.tube_glass)
 	for lpos in [Vector3(-2.1, 2.70, -0.8), Vector3(1.6, 2.70, -0.8), Vector3(-4.4, 2.70, 3.3), Vector3(0.5, 2.75, 3.2), Vector3(4.2, 2.75, 4.2)]:
-		var light := lamp(stall, lpos, Color("fff1d9") if lpos.z > 0 else Color("faf5e7"), 1.05, 6.2)
-		light.omni_attenuation = 1.45
+		var light := lamp(stall, lpos, Color("fff1d9") if lpos.z > 0 else Color("faf5e7"), 1.12, 7.2)
+		light.omni_attenuation = 1.28
 		light.shadow_enabled = lpos.z < 0.0
 		light.shadow_bias = 0.03
-		light.light_size = 0.15
+		light.light_size = 0.20
 		Interior.cook_light(light)
 		daylight.tubes.append(light)
 	# Interior reflection & ambient occlusion zone so open sky does not flood the roofed shop.

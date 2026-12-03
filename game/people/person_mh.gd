@@ -33,9 +33,9 @@ const SHIRT_MASKS := [
 const SHIRT_SHADER := preload("res://people/shirt_tint.gdshader")
 const HAIR_SHADER := preload("res://people/hair_cutout.gdshader")
 # Lift the sampled Sit hips onto the 0.46 m plastic seat; LimbPose keeps soles on the floor.
-const SEAT_LIFTS := [0.048, 0.079, 0.031, 0.027, 0.057, 0.082, 0.049]
+const SEAT_LIFTS := [0.048, 0.079, 0.031, 0.027, 0.057, 0.075, 0.049]
 # Measured front chest/belly depth so co-op aprons sit flush across slim to heavy builds.
-const APRON_DEPTHS := [0.200, 0.177, 0.192, 0.182, 0.248, 0.208, 0.182]
+const APRON_DEPTHS := [0.200, 0.177, 0.192, 0.182, 0.248, 0.212, 0.182]
 # Station badge height (~10 cm above each variant's crown).
 const BADGE_HEIGHTS := [1.79, 1.72, 1.77, 1.89, 1.82, 1.66, 1.84]
 const SHIRTS := ["526b68", "9b6256", "576b86", "8c805f", "754b54", "516950"]
