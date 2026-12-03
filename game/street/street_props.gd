@@ -25,6 +25,7 @@ func build_all(root: Node3D, m: Mats, cfg: Dictionary) -> void:
 	_build_trees(props, m, cfg)
 	_build_vehicles(props, m, cfg)
 	_build_pedestrians(props, m, cfg)
+	_build_street_furniture(props, m, cfg)
 	_build_side_street_continuation(props, m, cfg)
 
 
@@ -478,6 +479,9 @@ func _build_vehicles(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
 	for b in bike_specs:
 		_spawn_motorbike(parent, b.scooter, Vector3(x_kerb + 0.92, road_y, b.z), b.yaw, m)
 
+	# Parked commuter step-through motorbike near front kerb outside FARMASI (clear of main entry x=0.15 & BAYAR exit x=-3.55!)
+	_spawn_motorbike(parent, true, Vector3(-9.65, road_y, z_kerb + 0.88), 0.78, m)
+
 
 func _spawn_car(parent: Node3D, kind: Traffic.Kind, pos: Vector3, rot_y: float, lights_on: bool, m: Mats) -> void:
 	var car := Traffic.vehicle(kind)
@@ -544,6 +548,34 @@ func _spawn_pedestrian(parent: Node3D, pos: Vector3, rot_y: float, body_kind: Pe
 	parent.add_child(rig)
 	rig.build(null, shirt_tint)
 	rig.pose(false, 0.016 if walking else 0.0)
+
+
+func _build_street_furniture(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
+	var x_kerb: float = cfg.side_kerb_x
+	var z_kerb: float = cfg.main_kerb_z
+	# Malaysian municipal hooded dustbins along the kerb edge (strictly clear of walk-in routes & tables!)
+	_build_street_dustbin(parent, Vector3(-7.20, 0.0, z_kerb - 0.44), 0.0, m)
+	_build_street_dustbin(parent, Vector3(x_kerb - 0.48, 0.0, -2.72), PI * 0.5, m)
+
+
+func _build_street_dustbin(parent: Node3D, pos: Vector3, rot_y: float, m: Mats) -> void:
+	var bin := Node3D.new()
+	bin.position = pos
+	bin.rotation.y = rot_y
+	parent.add_child(bin)
+
+	var conc := m.solid_mat("bin_base", Color("6e7270"), 0.0, 0.90)
+	var green := m.solid_mat("bin_green", Color("21663c"), 0.08, 0.55)
+	var dark := m.solid_mat("bin_liner", Color("1c1f20"), 0.10, 0.72)
+	var stripe := m.solid_mat("bin_stripe", Color("e4c03c"), 0.0, 0.45)
+
+	# Concrete plinth pad + tapered green body + reflective yellow band + hooded top with dark opening
+	m.box(bin, Vector3(0.0, 0.03, 0.0), Vector3(0.50, 0.06, 0.46), conc, false)
+	m.box(bin, Vector3(0.0, 0.42, 0.0), Vector3(0.42, 0.72, 0.38), green)
+	m.box(bin, Vector3(0.0, 0.58, 0.0), Vector3(0.43, 0.06, 0.39), stripe, false)
+	m.box(bin, Vector3(0.0, 0.86, 0.0), Vector3(0.40, 0.16, 0.34), dark, false)
+	m.box(bin, Vector3(0.0, 0.98, 0.0), Vector3(0.46, 0.10, 0.42), green)
+	m.box(bin, Vector3(0.0, 1.04, 0.0), Vector3(0.36, 0.05, 0.32), green, false)
 
 
 func _build_side_street_continuation(parent: Node3D, m: Mats, cfg: Dictionary) -> void:

@@ -196,13 +196,13 @@ func build(stall: Node3D) -> Dictionary:
 			var digits := sign_text(number_plate, Vector3(0, 0, side * 0.018), "%02d" % number, 0.00145, Color("cfd4cf") if spec.locked else Color("fff1d6"))
 			digits.rotation.y = PI if side < 0 else 0.0
 		if number <= 6:
-			Interior.dining(table,number,Layout.TABLE_SIZE)
-			continue
-		street.dress_exterior_table(table, number, spec.locked)
+			Interior.dining(table, number, Layout.TABLE_SIZE)
+		else:
+			street.dress_exterior_table(table, number, spec.locked)
 	return stations
 
-func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, _cream: Material, metal: Material, dark: Material, steel: Material, red: Material) -> void:
-	# Interior floor (+8mm above exterior paving to prevent z-fighting with five-foot way).
+func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, _cream: Material, metal: Material, dark: Material, _steel: Material, _red: Material) -> void:
+	# Keep Codex's interior terrazzo floor (+8mm above exterior paving to prevent z-fighting).
 	var tile := Interior.floor_finish()
 	box(stall, Vector3(0.0, -0.042, 1.68), Vector3(12.2, 0.10, 9.76), tile)
 	# Ground-floor structural walls (back wall split around back door, left party wall, right kitchen wall).
@@ -215,7 +215,7 @@ func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, _cream
 	box(stall, Vector3(Layout.BACK_DOOR_CENTER.x, Layout.BACK_DOOR_HEIGHT + lintel_h * 0.5, Layout.SHOP_Z_MIN), Vector3(door_w, lintel_h, 0.16), masonry)
 	box(stall, Vector3(Layout.BACK_DOOR_CENTER.x, Layout.BACK_DOOR_HEIGHT, Layout.SHOP_Z_MIN), Vector3(door_w + 0.08, 0.06, 0.20), dark)
 	box(stall, Vector3(4.02, 1.15, -3.26), Vector3(1.06, 2.28, 0.06), material("5d6c64"))
-	Interior.wall_finishes(self,stall,paint)
+	Interior.wall_finishes(self, stall, paint)
 	# Open-side square columns: keep exact colliders, dress with weathered chamfered exterior plaster.
 	for col in Layout.COLUMNS:
 		var cbody := surface(stall, col[0], col[1], "wall")

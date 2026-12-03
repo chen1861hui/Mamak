@@ -6,6 +6,7 @@ uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, re
 uniform sampler2D rough_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 
 uniform vec4 tint : source_color = vec4(1.0);
+uniform float albedo_strength : hint_range(0.0, 1.0) = 1.0;
 uniform float uv_scale = 0.28;
 uniform float normal_strength = 0.85;
 uniform float roughness_scale = 0.90;
@@ -81,7 +82,8 @@ void fragment() {
 		shade *= (1.0 - streak);
 	}
 
-	ALBEDO = alb * tint.rgb * shade;
+	vec3 base_alb = mix(vec3(1.0), alb, albedo_strength);
+	ALBEDO = base_alb * tint.rgb * shade;
 	ROUGHNESS = clamp(rgh * roughness_scale + grime * 0.25 - macro * 0.08, 0.18, 0.98);
 	METALLIC = metallic_val;
 	NORMAL_MAP = nrm;

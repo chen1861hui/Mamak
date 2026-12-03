@@ -58,7 +58,8 @@ func _place_demo_roti_and_ticket() -> void:
 	bread.position = Vector3(0.0, 0.506, 0.06)
 	var shader_mat := bread.get_child(0).material_override as ShaderMaterial
 	if shader_mat != null:
-		shader_mat.set_shader_parameter("heat", 0.72)
+		shader_mat.set_shader_parameter("toast", 0.85)
+		shader_mat.set_shader_parameter("char_amount", 0.08)
 	if shop.service and shop.service.ticket:
 		var t: Node3D = shop.service.ticket
 		t.get_node("Paper").visible = true
