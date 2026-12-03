@@ -133,18 +133,18 @@ func set_minutes(value: float) -> void:
 	environment.fog_light_color = Color("141e32").lerp(Color("7f9ab8"), 1.0 - night_mix).lerp(Color("c6d4e2"), afternoon_mix)
 	environment.fog_light_energy = lerpf(0.65, 1.05, 1.0 - night_mix * 0.45)
 
-	# Keep the roofed shop interior shielded from unoccluded sky ambient & bright sky reflections.
+	# Keep the roofed shop interior shielded from unoccluded sky ambient while preserving bright fluorescent bounce.
 	if interior_probe != null:
-		interior_probe.ambient_color = Color("768392").lerp(Color("b8bdbd"), 1.0 - night_mix).lerp(Color("cec7b6"), afternoon_mix)
-		interior_probe.ambient_color_energy = lerpf(0.24, 0.34, afternoon_mix) * lerpf(1.0, 0.88, night_mix)
-		interior_probe.intensity = lerpf(0.82, 0.72, night_mix)
+		interior_probe.ambient_color = Color("a4b0bc").lerp(Color("c9ccc8"), 1.0 - night_mix).lerp(Color("dcd6c7"), afternoon_mix)
+		interior_probe.ambient_color_energy = lerpf(0.36, 0.42, afternoon_mix) * lerpf(1.0, 0.90, night_mix)
+		interior_probe.intensity = lerpf(0.96, 0.84, night_mix)
 
-	# Interior cool-clean fluorescent tubes stay bright & crisp at dusk/night so roti crust and paper order tickets read clearly
-	tube_glass.emission_energy_multiplier = 0.25 + 1.45 * practical
+	# Interior cool-clean fluorescent tubes stay bright & even across afternoon, dusk and night like a 24-hour mamak
+	tube_glass.emission_energy_multiplier = 0.85 + 0.80 * practical
 	window_glass.emission_energy_multiplier = 0.04 + 0.52 * practical
 	for tube in tubes:
-		tube.light_color = Color("fff6e8").lerp(Color("f5f9ff"), 0.45 * practical)
-		tube.light_energy = 0.42 + 1.43 * practical
+		tube.light_color = Color("fff7ea").lerp(Color("f6f9ff"), 0.40 * practical)
+		tube.light_energy = 1.12 + 0.82 * practical
 
 	for cb in listeners:
 		if cb.is_valid():

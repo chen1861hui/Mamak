@@ -446,6 +446,33 @@ def enhance_hair_pixels(pixels, mode):
         grey = (0.28 + s * 0.24)[:, :, None] * np.array([0.96, 0.97, 1.00], dtype=np.float32)
         rgb[:] = np.clip(base * (1.0 - silver[:, :, None] * 0.72) + grey * (silver[:, :, None] * 0.72), 0.0, 1.0)
         pixels[:, :, 3] = np.clip((alpha ** 0.88) * 1.06, 0.0, 1.0)
+    elif mode == "auntie_greying_hair":
+        # Malaysian auntie dark hair with fine vertical silver-grey strands (de-glaring baked horizontal highlight bands).
+        # Remove horizontal row-level baked specular stripes while preserving crisp vertical strand structure.
+        row_sums = (lum * a_mask).sum(axis=1, keepdims=True)
+        row_cnts = np.maximum(1.0, a_mask.sum(axis=1, keepdims=True))
+        row_mean = row_sums / row_cnts
+        global_mean = float(lum[a_mask].mean()) if a_mask.any() else 0.45
+        flat_lum = lum - (row_mean - global_mean) * 0.88
+        lo = np.percentile(flat_lum[a_mask], 5) if a_mask.any() else 0.0
+        hi = np.percentile(flat_lum[a_mask], 95) if a_mask.any() else 1.0
+        s = np.clip((flat_lum - lo) / max(0.06, hi - lo), 0.0, 1.0)
+        # Fine vertical silver-grey streaks running along strand direction (V), concentrated lightly near temples/part
+        rng = np.random.default_rng(73)
+        col_noise = rng.normal(0.0, 1.0, (1, w)).astype(np.float32)
+        col_noise = (
+            col_noise * 0.45
+            + np.roll(col_noise, 1, axis=1) * 0.275
+            + np.roll(col_noise, -1, axis=1) * 0.275
+        )
+        # Combine vertical strand columns with fine high-frequency strand variation
+        strand_sig = np.clip(0.55 * s + 0.45 * np.clip(col_noise * 0.42 + 0.50, 0.0, 1.0), 0.0, 1.0)
+        silver = np.clip((strand_sig - 0.67) / 0.28, 0.0, 1.0) ** 1.55
+        base = (0.020 + (s ** 1.15) * 0.072)[:, :, None] * np.array([1.06, 0.96, 0.88], dtype=np.float32)
+        grey = (0.24 + s * 0.22)[:, :, None] * np.array([0.97, 0.98, 1.01], dtype=np.float32)
+        rgb[:] = np.clip(base * (1.0 - silver[:, :, None] * 0.72) + grey * (silver[:, :, None] * 0.72), 0.0, 1.0)
+        # Keep feathered wispy hairline edges crisp without solid helmet border
+        pixels[:, :, 3] = np.clip((alpha ** 0.90) * 1.04, 0.0, 1.0)
     elif mode == "grey_hair":
         lo = np.percentile(lum[a_mask], 5) if a_mask.any() else 0.0
         hi = np.percentile(lum[a_mask], 96) if a_mask.any() else 1.0
@@ -501,7 +528,7 @@ def tint_pixels(pixels, mode, extra=None):
     lum = rgb @ np.array([0.24, 0.61, 0.15])
     shirt_mask = None
 
-    if mode in ("regular_hair", "black_hair", "dark_chestnut_hair", "salt_pepper_dark", "grey_hair"):
+    if mode in ("regular_hair", "black_hair", "dark_chestnut_hair", "salt_pepper_dark", "auntie_greying_hair", "grey_hair"):
         return enhance_hair_pixels(pixels, mode), None
     if mode in ("brow_dark", "brow_soft", "brow_auntie", "brow_grey", "lash_dark", "moustache"):
         return enhance_brow_pixels(pixels, mode), None
@@ -1069,6 +1096,28 @@ def frame_young_woman_hair(hair_mesh, head_top_z):
         if z < head_top_z - 0.22 and abs(x) < 0.12:
             sign = 1.0 if x >= 0 else -1.0
             v.co.x += sign * 0.008
+    hair_mesh.data.update()
+
+
+def shape_auntie_updo(hair_mesh, head_top_z):
+    """Relax elvs_50s_updo into a natural everyday Malaysian auntie neat low/mid tucked bun."""
+    for v in hair_mesh.data.vertices:
+        x, y, z = v.co
+        # Soften the tall 1950s crown height into a realistic everyday volume (~1.8 cm above skull)
+        if z > head_top_z - 0.032:
+            t = max(0.0, min(1.0, (z - (head_top_z - 0.032)) / 0.068))
+            v.co.z -= 0.028 * (t ** 1.15)
+            v.co.y += 0.014 * t
+        # Gently settle the back updo twist slightly lower & fuller like a tidy low-mid bun
+        if y > 0.01 and (head_top_z - 0.16) < z < (head_top_z + 0.01):
+            back_w = max(0.0, min(1.0, (y - 0.01) / 0.10))
+            mid_z = math.exp(-((z - (head_top_z - 0.095)) / 0.055) ** 2)
+            v.co.y += 0.008 * back_w * mid_z
+            v.co.z -= 0.006 * back_w
+        # Add subtle natural side fullness above temples/ears so it frames the face warmly
+        if (head_top_z - 0.14) < z < (head_top_z - 0.015) and y > -0.095:
+            side = max(0.0, (abs(x) - 0.052) / 0.048)
+            v.co.x += (1.0 if x >= 0 else -1.0) * 0.005 * side
     hair_mesh.data.update()
 
 
@@ -1790,9 +1839,9 @@ SPECS = [
         "race": (0.90, 0.10, 0.0),
         "skin": "callharvey3d_midtoned_female",
         "skin_mode": "skin_auntie",
-        "hair": "o4saken_long01",
-        "hair_mode": "salt_pepper_dark",
-        "hair_style": "auntie_bob",
+        "hair": "elvs_50s_updo",
+        "hair_mode": "auntie_greying_hair",
+        "hair_style": "auntie_updo",
         "brow": "eyebrow002",
         "brow_mode": "brow_auntie",
         "brow_lift": (0.0024, 0.0004),
@@ -1944,6 +1993,8 @@ def make_sample(cfg):
         recede_older_hair(hair_mesh, head_top_z)
     elif cfg["hair_style"] == "auntie_bob":
         frame_auntie_bob(hair_mesh, head_top_z)
+    elif cfg["hair_style"] == "auntie_updo":
+        shape_auntie_updo(hair_mesh, head_top_z)
     elif cfg["hair_style"] == "messy_tidy":
         tidy_messy_hair(hair_mesh, head_top_z)
     pin_hair_to_head(hair_mesh, rig)

@@ -37,7 +37,7 @@ const PORTRAITS := [
 	"08-short-older-woman",
 	"09-office-worker",
 ]
-const EYE_HEIGHTS := [1.609, 1.554, 1.579, 1.698, 1.651, 1.464, 1.655]
+const EYE_HEIGHTS := [1.609, 1.554, 1.579, 1.698, 1.651, 1.492, 1.655]
 
 var stage := Node3D.new()
 var camera := Camera3D.new()

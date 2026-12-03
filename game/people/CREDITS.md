@@ -23,11 +23,11 @@ Created with Blender 5.2.2 and [MakeHuman Community MPFB 2.0.18](https://github.
 | Slim young man | MakeHuman Community Short Hair 01 (`short01`), Male Casualsuit 06 (chest/back logo removed) and Shoes 06. [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) | CC0 1.0 |
 | Heavy uncle | MakeHuman Community Short Hair 04 (`short04`) and Shoes 01. [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) | CC0 1.0 |
 | Short older woman | Midtoned Female skin by callharvey3d (`callharvey3d_midtoned_female`). [Skins 01 pack](https://static.makehumancommunity.org/assets/assetpacks/skins01.html) | CC0 1.0 |
-| Short older woman | Long Hair 01 by o4saken / punkduck (`o4saken_long01`, trimmed to chin-length bob). [Hair 01 pack](https://static.makehumancommunity.org/assets/assetpacks/hair01.html) | CC0 1.0 |
+| Short older woman | 50s Updo by Elvaerwyn (`elvs_50s_updo`, lowered into a neat low/mid bun with greying dark strands). [Hair 02 pack](https://static.makehumancommunity.org/assets/assetpacks/hair02.html) | [CC BY 2.5 Sweden](https://creativecommons.org/licenses/by/2.5/se/) |
 | Office worker | MakeHuman Community Short Hair 02 (`short02`). [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) | CC0 1.0 |
 | Animation | Quaternius, Universal Animation Library Standard. Idle Loop, Walk Loop, Sitting Idle Loop and Interact. [Creator's download](https://quaternius.itch.io/universal-animation-library) | CC0 1.0 |
 
-The Elvaerwyn hair and sandal assets were fitted, retinted, reskinned and packed into each sample's texture atlases (with the sandals also reduced in polygon count). The artist credit and licence link apply to the adapted assets in `regular.glb`, `young_woman.glb` and `older_man.glb`. The MakeHuman asset-pack [licence guide](https://static.makehumancommunity.org/assets/assetpacks/faq.html#what-does-cc0-and-cc-by-mean) links to this version of CC BY.
+The Elvaerwyn hair and sandal assets were fitted, retinted, reskinned and packed into each sample's texture atlases (with the sandals also reduced in polygon count). The artist credit and licence link apply to the adapted assets in `regular.glb`, `young_woman.glb`, `older_man.glb` and `short_older_woman.glb`. The MakeHuman asset-pack [licence guide](https://static.makehumancommunity.org/assets/assetpacks/faq.html#what-does-cc0-and-cc-by-mean) links to this version of CC BY.
 
 Each model contains 2 materials (`Character` opaque and `Hair and Brows` cutout), a 2048 × 2048 opaque colour atlas, a 2048 × 1024 continuous-alpha cutout atlas and a 1024 × 1024 UV-rasterized shirt tint mask. In Godot, `shirt_tint.gdshader` drives shirt tinting, skin pore micro-detail, skin roughness/subsurface scattering, wet eye clearcoat specular, matte woven cloth and satin footwear; `hair_cutout.gdshader` drives MSAA alpha-to-coverage feathered strands/eyebrows and dual-lobe Kajiya-Kay anisotropic hair sheen. Seated leg poses and delivery arm carry poses are adjusted via `LimbPose` in `person_mh.gd`.
 
@@ -38,7 +38,7 @@ Each model contains 2 materials (`Character` opaque and `Hair and Brows` cutout)
 | `older_man.glb` | Lean-average 60s Malaysian Chinese man | 27,999 | 1.67 m |
 | `slim_young_man.glb` | Tall slim 20s Malaysian Malay young man | 28,000 | 1.79 m |
 | `heavy_uncle.glb` | Broad heavier late-40s Malaysian uncle | 28,228 | 1.72 m |
-| `short_older_woman.glb` | Petite softly rounded late-50s Malaysian auntie | 27,999 | 1.56 m |
+| `short_older_woman.glb` | Petite softly rounded late-50s Malaysian auntie | 27,673 | 1.56 m |
 | `office_worker.glb` | Average fit early-30s Malaysian office worker | 27,560 | 1.74 m |
 
 The chair, table, condiments, tile finish, menu board and lighting used in `qa/people_preview.gd` are existing Kedai Mamak assets. See the project's [art credits](../art/CREDITS.md).
