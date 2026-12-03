@@ -31,10 +31,11 @@ func run():
 	shop.gestures=false
 	shop.start.pressed.emit()
 	await bot.frames(10)
-	if not await bot.run_until(func(): return shop.bread and not shop.flipping and shop.face==1,30000):
+	var slot = shop.grill_slots[0]
+	if not await bot.run_until(func(): return slot.bread and not slot.flipping and slot.face==1,30000):
 		quit(1)
 		return
-	await bot.stand(Vector3(.0,.87,-.86),shop.bread.global_position)
+	await bot.stand(Vector3(.0,.87,-.86),slot.bread.global_position)
 	shop.set_physics_process(false)
 	shop.canvas.hide()
 	var original: float = shop.art.daylight.minutes
