@@ -22,10 +22,10 @@
 | --- | --- |
 | 地面层室内 | Codex 维护 [game/art/](game/art/)、[stall_art.gd](game/stall_art.gd) 的室内分支及圆饼、折饼模型。室内 01–06 使用不锈钢桌和红绿塑料椅，水磨石地面、浅绿墙砖、铁板、菜单灯箱、饮品台、咖喱展柜和收银屏都已接入。素材见 [室内 CREDITS](game/art/CREDITS.md)。 |
 | 街景与照明 | Antigravity 维护 [game/street/](game/street/)、[stall_daylight.gd](game/stall_daylight.gd)、[street_preview.gd](qa/street_preview.gd) 和 [stall_art.gd](game/stall_art.gd) 中的外部装饰调用。最终版采用奶油色（`#f6f1e0`）外墙、绿色（`#227a46`）腰线及浅灰和奶油色邻店。邻店立体收银台、五脚基柱脚与护墙、侧挂招牌、垃圾桶、通勤摩托和远处公寓已合入，HDRI 和全局照明随时间变化。素材见 [街景 CREDITS](game/street/CREDITS.md)。 |
-| 现用人物与写实人物 | 顾客、abang 和多人替身现用 Quaternius CC0 低多边形人物，通过 [person_rig.gd](game/art/person_rig.gd) 复用站、走、坐等姿势。写实 MakeHuman/MPFB 人物仍在 `people` 分支打磨，等用户确认后再接入游戏。 |
+| 人物 | 顾客、abang、联机替身和路人使用 [person_mh.gd](game/people/person_mh.gd) 的三款写实 MakeHuman/MPFB 人物。联机替身以工位决定外观并保留围裙与工位号码。人物署名见 [人物 CREDITS](game/people/CREDITS.md)，导出的 PCK 包含该文件。 |
 | 共享布局与逻辑 | 主线统筹维护 [layout_v3.gd](game/layout_v3.gd)、[布局说明](art-direction/layout-v3.md)、[stall.gd](game/stall.gd)、[service.gd](game/service.gd)、[shift_network.gd](game/shift_network.gd) 与 [回归脚本](qa/regress.ps1)。需要调整碰撞、桌号或路线时，先在共享布局里对齐，再同步室内外外观。 |
 
-## Windows 发行包和本次验证
+## V3 街角店屋发行记录（人物接入前）
 
 下载本地 [KedaiMamak-Windows.zip](build/KedaiMamak-Windows.zip)，解压后运行 `KedaiMamak.exe`。压缩包包含同目录下的 `KedaiMamak.exe`、`KedaiMamak.pck`、`Godot-Licenses.txt`，三项均与 build 中的文件逐字节核对。Godot 4.7.2 标准版 Windows x64，渲染方式为 Forward+。本机没有导出模板，沿用了现有 4.7.2 发行 EXE，重新导出 PCK。
 

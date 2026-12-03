@@ -10,7 +10,7 @@ const MAX_FRIENDS := 3
 const TOKEN_FILE := "user://player.cfg"
 const APRONS := ["294d3c","8a3b2a","2f4f7a","8a6d22"]
 const Worker = preload("res://shift_worker.gd")
-const Person = preload("res://customer.gd")
+const Person = preload("res://people/person_mh.gd")
 const Layout = preload("res://layout_v3.gd")
 var shop
 var active := false
@@ -252,8 +252,9 @@ func _avatar(station: int, view: Transform3D, item: String, folds: int, dt: floa
 	if not person:
 		person = Person.new()
 		add_child(person)
-		person.build(shop.art)
-		shop.art.box(person,Vector3(0,1.04,0.125),Vector3(0.31,0.54,0.018),shop.art.material(APRONS[station-1]))
+		person.body = ((station - 1) % Person.Body.size()) as Person.Body
+		person.build(shop.art, Person.SHIRTS[station - 1])
+		shop.art.box(person,Vector3(0,1.04,Person.APRON_DEPTHS[person.body]-0.02),Vector3(0.29,0.48,0.055),shop.art.material(APRONS[station-1]))
 		var badge: Label3D = shop.art.sign_text(person,Vector3(0,1.78,0),"%d" % station,0.004,Color("fff1d6"))
 		badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		badge.outline_size = 10

@@ -1,8 +1,8 @@
 extends RefCounted
 
 const Mats = preload("res://street/street_materials.gd")
-const PersonRig = preload("res://art/person_rig.gd")
 const Traffic = preload("res://art/traffic.gd")
+enum PedestrianBody { MAN, WOMAN }
 
 const DRAIN_GRILLE_PATH := "res://art/props/drain_grille.glb"
 const STREETLIGHT_PATH := "res://art/props/streetlight.glb"
@@ -514,7 +514,7 @@ func _spawn_motorbike(parent: Node3D, is_scooter: bool, pos: Vector3, rot_y: flo
 
 
 # ==============================================================================
-# PEDESTRIANS — Single-function spawner using Art Library (game/art/person_rig.gd)
+# PEDESTRIANS
 # ==============================================================================
 func _build_pedestrians(parent: Node3D, _m: Mats, cfg: Dictionary) -> void:
 	var x_kerb: float = cfg.side_kerb_x
@@ -525,29 +525,42 @@ func _build_pedestrians(parent: Node3D, _m: Mats, cfg: Dictionary) -> void:
 	# Keep all street pedestrians strictly outside walk-in routes & dining tables!
 	var folks := [
 		# Man crossing main street on the zebra crossing
-		{"pos": Vector3(2.8, -kerb_h, z_kerb + 1.65), "rot": 0.95, "body": PersonRig.Body.MAN, "shirt": "c4ced8", "walking": true},
+		{"pos": Vector3(2.8, -kerb_h, z_kerb + 1.65), "rot": 0.95, "body": PedestrianBody.MAN, "shirt": "c4ced8", "walking": true},
 		# Man walking along right side-street five-foot way / kerb
-		{"pos": Vector3(7.65, 0.0, 5.15), "rot": PI + 0.06, "body": PersonRig.Body.MAN, "shirt": "5b6c5e", "walking": true},
+		{"pos": Vector3(7.65, 0.0, 5.15), "rot": PI + 0.06, "body": PedestrianBody.MAN, "shirt": "5b6c5e", "walking": true},
 		# Woman walking along front five-foot way outside FARMASI
-		{"pos": Vector3(-8.4, 0.0, 7.35), "rot": 1.38, "body": PersonRig.Body.WOMAN, "shirt": "965c66", "walking": true},
+		{"pos": Vector3(-8.4, 0.0, 7.35), "rot": 1.38, "body": PedestrianBody.WOMAN, "shirt": "965c66", "walking": true},
 		# Man browsing outside KEDAI RUNCIT
-		{"pos": Vector3(-14.2, 0.0, 7.15), "rot": 2.90, "body": PersonRig.Body.MAN, "shirt": "2d4964", "walking": false},
+		{"pos": Vector3(-14.2, 0.0, 7.15), "rot": 2.90, "body": PedestrianBody.MAN, "shirt": "2d4964", "walking": false},
 		# Opposite side-street pedestrians
-		{"pos": Vector3(x_opp + 0.95, 0.0, -3.5), "rot": -2.75, "body": PersonRig.Body.MAN, "shirt": "d4c8b4", "walking": true},
-		{"pos": Vector3(x_opp + 1.15, 0.0, -11.2), "rot": 0.18, "body": PersonRig.Body.WOMAN, "shirt": "486a82", "walking": true},
+		{"pos": Vector3(x_opp + 0.95, 0.0, -3.5), "rot": -2.75, "body": PedestrianBody.MAN, "shirt": "d4c8b4", "walking": true},
+		{"pos": Vector3(x_opp + 1.15, 0.0, -11.2), "rot": 0.18, "body": PedestrianBody.WOMAN, "shirt": "486a82", "walking": true},
 	]
 	for f in folks:
 		_spawn_pedestrian(parent, f.pos, f.rot, f.body, f.shirt, f.walking)
 
 
-func _spawn_pedestrian(parent: Node3D, pos: Vector3, rot_y: float, body_kind: PersonRig.Body, shirt_tint: String, walking: bool) -> void:
-	var rig := PersonRig.new()
-	rig.body = body_kind
+func _spawn_pedestrian(parent: Node3D, pos: Vector3, rot_y: float, body_kind: PedestrianBody, shirt_tint: String, walking: bool) -> void:
+	const Person = preload("res://people/person_mh.gd")
+	var rig := Person.new()
+	if body_kind == PedestrianBody.WOMAN:
+		rig.body = Person.Body.YOUNG_WOMAN
+	elif pos.x < 0.0 or rot_y < 0.0:
+		rig.body = Person.Body.OLDER_MAN
 	rig.position = pos
 	rig.rotation.y = rot_y
 	parent.add_child(rig)
 	rig.build(null, shirt_tint)
-	rig.pose(false, 0.016 if walking else 0.0)
+	if walking:
+		# Stay close to the authored crossing or pavement position.
+		var step := Vector3(sin(rot_y), 0.0, cos(rot_y)) * 0.8
+		rig.position = pos - step
+		rig.pose(false, 0.016)
+		var route := rig.create_tween().set_loops()
+		route.tween_callback(rig.set_rotation.bind(Vector3(0.0, rot_y, 0.0)))
+		route.tween_property(rig, "position", pos + step, 1.6).from(pos - step)
+		route.tween_callback(rig.set_rotation.bind(Vector3(0.0, rot_y + PI, 0.0)))
+		route.tween_property(rig, "position", pos - step, 1.6).from(pos + step)
 
 
 func _build_street_furniture(parent: Node3D, m: Mats, cfg: Dictionary) -> void:

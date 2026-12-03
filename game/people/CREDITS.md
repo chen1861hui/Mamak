@@ -26,6 +26,8 @@ The Elvaerwyn hair and sandal assets were fitted, retinted, reskinned and packed
 
 The outfits were recoloured and fitted in Blender. The regular's detached polo hem band was removed and trouser waist trimmed to eliminate waist clipping; the older man's sleeves were shortened relative to his arm rig and his hairline receded; the young woman's hair strands were framed around her face and weighted to the head/neck. Quaternius motion was retargeted to the MPFB game-engine skeleton in Blender with anatomically aligned clavicles, arms and upright stride, then baked into each GLB. Each model contains a 2048 × 2048 opaque colour atlas and a 2048 × 1024 alpha-cutout atlas.
 
+The game uses shirt tint masks rasterized from the upper garments' UVs. It adjusts the seated leg poses to fit the plastic chairs and the delivery worker's arm pose to hold the carton.
+
 | Model | Triangles | Rest height |
 | --- | ---: | ---: |
 | `regular.glb` | 28,000 | 1.69 m |
