@@ -15,6 +15,7 @@ func build_all(root: Node3D, m: Mats, cfg: Dictionary) -> void:
 	_build_across_side_street_row(arch, m, cfg)
 	_build_across_main_street_row(arch, m, cfg)
 	_build_service_lane_backdrop(arch, m, cfg)
+	_build_street_extensions_and_closures(arch, m, cfg)
 	_build_distant_apartments(arch, m, cfg)
 
 
@@ -815,10 +816,10 @@ func _build_across_side_street_row(parent: Node3D, m: Mats, cfg: Dictionary) -> 
 		var cz := 1.0 - i * unit_len
 		var wall_m := concrete_aged if i % 2 == 1 else plaster_alt
 
-		# Upper floor block + rear solid block behind recessed 3D shop interior
-		m.box(row, Vector3(x_face + depth * 0.5, gf_h + uf_h * 0.5 + 0.4, cz), Vector3(depth, uf_h + 0.8, unit_len - 0.04), wall_m)
-		m.box(row, Vector3(x_face + 1.5 + (depth - 1.5) * 0.5, gf_h * 0.5, cz), Vector3(depth - 1.5, gf_h, unit_len - 0.04), wall_m)
-		m.box(row, Vector3(x_face + 1.45, gf_h * 0.5, cz), Vector3(0.10, gf_h, unit_len - 0.3), int_bg)
+		# Upper floor block + rear solid block behind recessed 3D shop interior (+0.04 overlap avoids vertical sky slits)
+		m.box(row, Vector3(x_face + depth * 0.5, gf_h + uf_h * 0.5 + 0.4, cz), Vector3(depth, uf_h + 0.8, unit_len + 0.04), wall_m)
+		m.box(row, Vector3(x_face + 1.5 + (depth - 1.5) * 0.5, gf_h * 0.5, cz), Vector3(depth - 1.5, gf_h, unit_len + 0.04), wall_m)
+		m.box(row, Vector3(x_face + 1.45, gf_h * 0.5, cz), Vector3(0.10, gf_h, unit_len - 0.1), int_bg)
 		# 3D stocked shelf rack recessed inside opposite shopfront!
 		_place_3d_shelf_rack(row, Vector3(x_face + 1.08, 0.0, cz), -PI * 0.5, unit_len - 0.85, 2.35, 0.42, sp.kind, m)
 		# Ground floor piers
@@ -833,7 +834,7 @@ func _build_across_side_street_row(parent: Node3D, m: Mats, cfg: Dictionary) -> 
 		# Upper louvre windows & terracotta sloped roof eave
 		for dz in [-1.3, 1.3]:
 			_build_louvre_window(row, Vector3(x_face - 0.03, gf_h + 2.25, cz + dz), 1.85, 1.30, -PI * 0.5, m, wall_m, steel_mat, dark_metal, i % 3 == 0)
-		var eave := m.box(row, Vector3(x_face + 1.4, gf_h + uf_h + 0.90, cz), Vector3(3.6, 0.16, unit_len), roof_red)
+		var eave := m.box(row, Vector3(x_face + 1.4, gf_h + uf_h + 0.90, cz), Vector3(3.6, 0.16, unit_len + 0.04), roof_red)
 		eave.rotation.z = 0.22
 
 		if i < 4:
@@ -855,13 +856,13 @@ func _build_across_main_street_row(parent: Node3D, m: Mats, cfg: Dictionary) -> 
 
 	var signs := ["sign_kedai_runcit.png", "sign_farmasi.png", "sign_bakeri.png", "sign_dobi.png", "sign_kedai_telefon.png"]
 	var kinds := ["grocery", "pharmacy", "bakery", "pharmacy", "grocery"]
-	# Stop west of the side-street intersection (x <= 7.5) so the corner camera across the intersection is 100% clear!
+	# Stop west of the side-street intersection (x <= 8.5) so the corner camera at (13.2, 1.85, 19.6) is 100% clear!
 	for i in range(6):
 		var cx := -24.5 + i * 6.0
 		var wm := concrete_aged if i % 2 == 0 else plaster_alt
-		m.box(row, Vector3(cx, 5.4, z_face + 3.5), Vector3(5.96, 4.0, 7.0), wm)
-		m.box(row, Vector3(cx, 1.7, z_face + 4.2), Vector3(5.96, 3.4, 5.6), wm)
-		m.box(row, Vector3(cx, 1.7, z_face + 1.38), Vector3(5.7, 3.3, 0.10), int_bg)
+		m.box(row, Vector3(cx, 5.4, z_face + 3.5), Vector3(6.04, 4.0, 7.0), wm)
+		m.box(row, Vector3(cx, 1.7, z_face + 4.2), Vector3(6.04, 3.4, 5.6), wm)
+		m.box(row, Vector3(cx, 1.7, z_face + 1.38), Vector3(5.85, 3.3, 0.10), int_bg)
 		_place_3d_shelf_rack(row, Vector3(cx, 0.0, z_face + 1.05), PI, 5.1, 2.30, 0.42, kinds[i % kinds.size()], m)
 		m.box(row, Vector3(cx - 2.95, 1.70, z_face - 0.16), Vector3(0.42, 3.4, 0.42), wm)
 
@@ -870,21 +871,21 @@ func _build_across_main_street_row(parent: Node3D, m: Mats, cfg: Dictionary) -> 
 		sq.rotation.y = PI
 		for dx in [-1.35, 1.35]:
 			_build_louvre_window(row, Vector3(cx + dx, 5.65, z_face - 0.03), 1.9, 1.30, PI, m, wm, steel_mat, dark_metal, i % 3 == 1)
-		var eave := m.box(row, Vector3(cx, 7.55, z_face + 1.4), Vector3(6.0, 0.16, 3.4), roof_red)
+		var eave := m.box(row, Vector3(cx, 7.55, z_face + 1.4), Vector3(6.04, 0.16, 3.4), roof_red)
 		eave.rotation.x = 0.22
 
-	# Continue main-street shophouse rows east across the side street (both sides of main road!) to frame five-foot-way.png!
+	# Continue main-street shophouse rows east across the side street (flush with x_east = 21.0)
 	var x_east: float = cfg.side_kerb_x + cfg.side_street_width + 1.45
 	for j in range(4):
-		var ex := x_east + 3.2 + j * 6.0
+		var ex := x_east + 3.0 + j * 6.0
 		var wm := plaster_alt if j % 2 == 0 else concrete_aged
-		m.box(row, Vector3(ex, 3.7, 2.2), Vector3(5.96, 7.4, 7.0), wm)
+		m.box(row, Vector3(ex, 3.7, 2.2), Vector3(6.04, 7.4, 7.0), wm)
 		m.box(row, Vector3(ex, 3.75, 5.80), Vector3(5.5, 0.88, 0.20), dark_metal)
 		m.quad(row, Vector3(ex, 3.75, 5.91), Vector2(5.4, 0.82), m.sign_mat(signs[(j + 1) % signs.size()], 0.72), false)
 		for dx in [-1.35, 1.35]:
 			_build_louvre_window(row, Vector3(ex + dx, 5.60, 5.73), 1.85, 1.28, 0.0, m, wm, steel_mat, dark_metal, false)
 		# Far-side east block across main street (z = z_face)
-		m.box(row, Vector3(ex, 3.7, z_face + 3.5), Vector3(5.96, 7.4, 7.0), wm)
+		m.box(row, Vector3(ex, 3.7, z_face + 3.5), Vector3(6.04, 7.4, 7.0), wm)
 		m.box(row, Vector3(ex, 3.80, z_face - 0.10), Vector3(5.5, 0.88, 0.20), dark_metal)
 		var sqe := m.quad(row, Vector3(ex, 3.80, z_face - 0.21), Vector2(5.4, 0.82), m.sign_mat(signs[(j + 3) % signs.size()], 0.70), false)
 		sqe.rotation.y = PI
@@ -893,54 +894,511 @@ func _build_across_main_street_row(parent: Node3D, m: Mats, cfg: Dictionary) -> 
 
 
 func _build_service_lane_backdrop(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
-	# Encloses the rear service lane behind our shophouse row (x = -30 .. +7.8, NEVER protruding into the side street!)
+	# Encloses the rear service lane behind our shophouse row (x = -54 .. +8.1, NEVER protruding into the side street!)
+	# Rich Malaysian back-alley details: open concrete drains, gratings, PVC/cast-iron downpipes,
+	# rear service doors, shutters, AC units, wheeled dumpsters (tong sampah), meter boxes, and kitchen exhaust.
 	var alley := Node3D.new()
 	alley.name = "ServiceLaneBackdrop"
 	parent.add_child(alley)
 
-	var concrete_aged := _concrete_aged_mat(m, 6.2)
+	var concrete_aged := _concrete_aged_mat(m, 7.2)
 	var shutter := _shutter_mat(m)
+	var dark_metal := m.solid_mat("dark_metal", Color("262a2c"), 0.45, 0.48)
+	var steel_mat := m.solid_mat("galv_steel", Color("9ca3a6"), 0.65, 0.38)
+	var pvc_mat := m.solid_mat("alley_pvc_pipe", Color("d2d5d0"), 0.05, 0.48)
+	var cast_pipe := m.solid_mat("alley_cast_pipe", Color("3b4244"), 0.45, 0.62)
+	var dado_damp := m.solid_mat("alley_damp_dado", Color("5e635d"), 0.0, 0.92)
+	var drain_dark := m.solid_mat("alley_drain_trough", Color("242726"), 0.0, 0.96)
+	var drain_conc := m.solid_mat("drain_concrete", Color("4d5154"), 0.0, 0.88)
+	var bin_green := m.solid_mat("alley_dumpster_green", Color("245938"), 0.08, 0.58)
+	var bin_dark := m.solid_mat("alley_dumpster_lid", Color("1f2424"), 0.10, 0.68)
+	var door_rust := m.solid_mat("alley_service_door", Color("53625c"), 0.25, 0.68)
+	var meter_box := m.solid_mat("alley_meter_box", Color("b4b8b5"), 0.35, 0.52)
+
 	var z_wall: float = cfg.service_lane_z_min - 0.60 # -9.20
-	m.box(alley, Vector3(-11.0, 3.1, z_wall - 2.0), Vector3(38.0, 6.2, 4.0), concrete_aged)
-	# Rear service roller doors & utility AC condensers strictly within the service alley (x <= 5.5)
-	for bx in [-15.0, -8.5, -2.0, 4.2]:
-		m.box(alley, Vector3(bx, 1.25, z_wall + 0.04), Vector3(2.2, 2.5, 0.10), shutter)
+	var x_back_min := -54.0
+	var x_back_max := 8.1
+	var back_len := x_back_max - x_back_min
+	var back_cx := (x_back_min + x_back_max) * 0.5
+
+	# Opposite row rear wall (joins seamlessly into SideStreetContinuation at x = +8.1!)
+	m.box(alley, Vector3(back_cx, 3.7, z_wall - 2.0), Vector3(back_len, 7.4, 4.0), concrete_aged)
+	# Damp splash-stained lower concrete plinth along opposite alley wall
+	m.box(alley, Vector3(back_cx, 0.42, z_wall + 0.02), Vector3(back_len - 0.2, 0.84, 0.05), dado_damp, false)
+	# Corrugated roof parapet trim along top of opposite back wall
+	m.box(alley, Vector3(back_cx, 7.45, z_wall + 0.06), Vector3(back_len, 0.16, 0.24), dark_metal, false)
+
+	# Open concrete monsoon drain channel along north edge of service lane (z = -8.78) + drain gratings
+	m.box(alley, Vector3(back_cx, -0.025, z_wall + 0.42), Vector3(back_len - 0.4, 0.05, 0.46), drain_conc, false)
+	m.box(alley, Vector3(back_cx, -0.015, z_wall + 0.42), Vector3(back_len - 0.4, 0.04, 0.24), drain_dark, false)
+	# South-side monsoon drain lip along our shop row back wall (clear of back door threshold x=4.4..5.9)
+	m.box(alley, Vector3(-11.0, -0.020, cfg.unit_back_z - 0.24), Vector3(30.0, 0.04, 0.32), drain_conc, false)
+	m.box(alley, Vector3(-11.0, -0.012, cfg.unit_back_z - 0.24), Vector3(30.0, 0.035, 0.16), drain_dark, false)
+	for gx in [-14.0, -8.0, -2.5, 2.2, 6.2]:
+		m.spawn_glb(alley, "res://art/props/drain_grille.glb", Vector3(gx, -0.045, z_wall + 0.42), 0.0, Vector3(0.85, 0.85, 0.85))
+
+	# Opposite back-alley bays: shutters, steel service doors, lean-to awnings, barred windows, pipes, AC units
+	for bx in [-28.0, -21.5, -15.0, -8.5, -2.0, 4.2]:
+		# Rear metal roller shutter + concrete threshold step
+		m.box(alley, Vector3(bx, 1.25, z_wall + 0.05), Vector3(2.2, 2.5, 0.10), shutter)
+		m.box(alley, Vector3(bx, 2.66, z_wall + 0.42), Vector3(2.55, 0.06, 0.78), shutter, false).rotation.x = 0.22
+		# Adjacent steel staff back door + electric meter box
+		m.box(alley, Vector3(bx - 1.95, 1.12, z_wall + 0.04), Vector3(0.96, 2.24, 0.08), door_rust, false)
+		m.box(alley, Vector3(bx - 2.75, 1.55, z_wall + 0.09), Vector3(0.38, 0.52, 0.16), meter_box, false)
+		# Upper-floor rear barred utility windows
+		_build_louvre_window(alley, Vector3(bx, 4.85, z_wall + 0.03), 1.90, 1.15, 0.0, m, concrete_aged, steel_mat, dark_metal, int(absf(bx)) % 3 == 0)
+		# Wall-mounted AC condenser + vertical condensate pipe
 		_build_ac_unit(alley, Vector3(bx + 1.9, 3.6, z_wall + 0.24), 0.0, m)
+		m.cyl(alley, Vector3(bx + 2.35, 1.8, z_wall + 0.07), 0.020, 3.5, pvc_mat, -1.0, 8, false)
+		# Vertical rainwater / waste downpipe with horizontal branch elbow into drain
+		var px: float = bx + 2.95
+		var pmat: Material = cast_pipe if int(absf(bx)) % 2 == 0 else pvc_mat
+		m.cyl(alley, Vector3(px, 3.65, z_wall + 0.10), 0.055, 7.1, pmat, -1.0, 10, false)
+		m.box(alley, Vector3(px, 0.16, z_wall + 0.24), Vector3(0.11, 0.11, 0.30), pmat, false)
+		for cy in [1.4, 3.2, 5.2]:
+			m.box(alley, Vector3(px, cy, z_wall + 0.06), Vector3(0.16, 0.05, 0.14), dark_metal, false)
+
+	# Horizontal overhead utility conduit pipe running along opposite back wall at y = 2.95
+	var hpipe := m.cyl(alley, Vector3(-12.0, 2.95, z_wall + 0.10), 0.042, 40.0, cast_pipe, -1.0, 8, false)
+	hpipe.rotation.z = PI * 0.5
+
+	# Malaysian wheeled commercial dumpster bins (tong sampah) tucked at z = -8.38 (well clear of lorry at z=-6.20!)
+	for dx in [-12.6, -6.4, -0.6, 2.5]:
+		_build_alley_dumpster(alley, Vector3(dx, -0.02, z_wall + 0.82), 0.06 * sin(dx), m, bin_green, bin_dark, dark_metal)
+
+	# Stacked plastic crates along opposite alley wall & beside our kitchen back wall (clear of back door & drop spots!)
+	var crate_path := "res://street/polyhaven/models/plastic_crate_01/plastic_crate_01_1k.gltf"
+	m.spawn_glb(alley, crate_path, Vector3(-3.4, -0.02, z_wall + 0.78), 0.12, Vector3.ONE * 1.1)
+	m.spawn_glb(alley, crate_path, Vector3(-3.38, 0.29, z_wall + 0.78), -0.08, Vector3.ONE * 1.1)
+	m.spawn_glb(alley, crate_path, Vector3(1.55, -0.02, cfg.unit_back_z - 0.42), 0.05, Vector3.ONE * 1.05)
+
+	# Dress our own rear kitchen exterior wall (z = -3.20, x = -5.8 .. +3.4) with exhaust hood, pipes & utility box
+	var exhaust_z: float = cfg.unit_back_z - 0.24
+	m.box(alley, Vector3(-0.35, 2.48, exhaust_z), Vector3(0.76, 0.56, 0.44), steel_mat, false)
+	m.box(alley, Vector3(-0.35, 4.90, exhaust_z - 0.10), Vector3(0.36, 4.80, 0.30), steel_mat, false)
+	m.cyl(alley, Vector3(-5.65, 3.60, cfg.unit_back_z - 0.14), 0.052, 7.1, pvc_mat, -1.0, 10, false)
+	m.box(alley, Vector3(2.55, 1.55, cfg.unit_back_z - 0.13), Vector3(0.42, 0.56, 0.16), meter_box, false)
+
+	# Overhead pipe-bridge & shadowed corrugated bend closing the far west end of the service lane
+	# (Delivery lorry spawns at x = -22.0, so pipe-bridge at x = -34 and closing wall at x = -46 stay 100% clear!)
+	m.box(alley, Vector3(-34.0, 4.35, -6.2), Vector3(1.1, 0.28, 6.2), dark_metal, false)
+	m.cyl(alley, Vector3(-34.0, 4.62, -6.2), 0.11, 6.2, steel_mat, -1.0, 10, false).rotation.x = PI * 0.5
+	m.box(alley, Vector3(-46.5, 3.7, -6.2), Vector3(2.6, 7.4, 6.6), concrete_aged, false)
+	m.box(alley, Vector3(-45.15, 1.45, -6.2), Vector3(0.14, 2.9, 4.8), shutter, false)
+
 	# Subtle warm back-alley bulkhead light over back door delivery area
 	var bulb := m.emissive_mat("alley_bulb", Color("fff2cc"), Color("ffca78"), 3.2, m.lamp_bulb_materials)
 	m.box(alley, Vector3(5.15, 2.85, cfg.unit_back_z - 0.14), Vector3(0.24, 0.14, 0.12), bulb, false)
 	m.add_omni(alley, Vector3(5.15, 2.75, cfg.unit_back_z - 0.55), Color("ffd89a"), 1.35, 8.5, m.street_lights, false)
 
 
+func _build_alley_dumpster(parent: Node3D, pos: Vector3, rot_y: float, m: Mats, body_mat: Material, lid_mat: Material, metal_mat: Material) -> void:
+	var d := Node3D.new()
+	d.position = pos
+	d.rotation.y = rot_y
+	parent.add_child(d)
+	m.box(d, Vector3(0.0, 0.56, 0.0), Vector3(1.08, 0.88, 0.72), body_mat, false)
+	m.box(d, Vector3(0.0, 1.03, 0.0), Vector3(1.14, 0.08, 0.78), lid_mat, false)
+	for wx in [-0.38, 0.38]:
+		for wz in [-0.24, 0.24]:
+			m.box(d, Vector3(wx, 0.07, wz), Vector3(0.08, 0.14, 0.14), metal_mat, false)
+
+
+func _st_box_cw(st: SurfaceTool, center: Vector3, size: Vector3, col: Color, include_bottom := false) -> void:
+	# Clockwise outward-facing box for Godot 4 SurfaceTool meshes (zero inverted normals!)
+	var h := size * 0.5
+	var v000 := center + Vector3(-h.x, -h.y, -h.z)
+	var v100 := center + Vector3( h.x, -h.y, -h.z)
+	var v110 := center + Vector3( h.x,  h.y, -h.z)
+	var v010 := center + Vector3(-h.x,  h.y, -h.z)
+	var v001 := center + Vector3(-h.x, -h.y,  h.z)
+	var v101 := center + Vector3( h.x, -h.y,  h.z)
+	var v111 := center + Vector3( h.x,  h.y,  h.z)
+	var v011 := center + Vector3(-h.x,  h.y,  h.z)
+	var faces := [
+		[v001, v011, v111, v101, 1.00], # +Z front
+		[v100, v110, v010, v000, 0.84], # -Z back
+		[v101, v111, v110, v100, 0.92], # +X right
+		[v000, v010, v011, v001, 0.88], # -X left
+		[v010, v110, v111, v011, 1.06], # +Y top
+	]
+	if include_bottom:
+		faces.append([v001, v101, v100, v000, 0.68]) # -Y bottom
+	for f in faces:
+		var shade: float = f[4]
+		st.set_color(Color(col.r * shade, col.g * shade, col.b * shade, 1.0))
+		st.add_vertex(f[0]); st.add_vertex(f[1]); st.add_vertex(f[2])
+		st.add_vertex(f[0]); st.add_vertex(f[2]); st.add_vertex(f[3])
+
+
+func _st_box_rot_cw(st: SurfaceTool, center: Vector3, size: Vector3, rot_y: float, col: Color, include_bottom := false) -> void:
+	if absf(rot_y) < 0.001:
+		_st_box_cw(st, center, size, col, include_bottom)
+		return
+	var h := size * 0.5
+	var b := Basis(Vector3.UP, rot_y)
+	var v000 := center + b * Vector3(-h.x, -h.y, -h.z)
+	var v100 := center + b * Vector3( h.x, -h.y, -h.z)
+	var v110 := center + b * Vector3( h.x,  h.y, -h.z)
+	var v010 := center + b * Vector3(-h.x,  h.y, -h.z)
+	var v001 := center + b * Vector3(-h.x, -h.y,  h.z)
+	var v101 := center + b * Vector3( h.x, -h.y,  h.z)
+	var v111 := center + b * Vector3( h.x,  h.y,  h.z)
+	var v011 := center + b * Vector3(-h.x,  h.y,  h.z)
+	var faces := [
+		[v001, v011, v111, v101, 1.00],
+		[v100, v110, v010, v000, 0.84],
+		[v101, v111, v110, v100, 0.92],
+		[v000, v010, v011, v001, 0.88],
+		[v010, v110, v111, v011, 1.06],
+	]
+	if include_bottom:
+		faces.append([v001, v101, v100, v000, 0.68])
+	for f in faces:
+		var shade: float = f[4]
+		st.set_color(Color(col.r * shade, col.g * shade, col.b * shade, 1.0))
+		st.add_vertex(f[0]); st.add_vertex(f[1]); st.add_vertex(f[2])
+		st.add_vertex(f[0]); st.add_vertex(f[2]); st.add_vertex(f[3])
+
+
+func _append_shophouse_row(
+	st_solid: SurfaceTool,
+	st_glow: SurfaceTool,
+	start_pos: Vector3,
+	axis_dir: Vector3,
+	face_normal: Vector3,
+	count: int,
+	unit_w: float,
+	depth: float,
+	height: float,
+	seed_offset: int
+) -> void:
+	# Batches a continuous row of Malaysian shophouse units (solid facade, terracotta roof eave,
+	# dark ground-floor shutters/shopfronts, fascia signboard frame, upper windows, lit glow bands)
+	# into just 2 shared SurfaceTools for minimal draw calls.
+	var wall_palette := [
+		Color("d6d8d4"), Color("e2dccb"), Color("cdd2d4"),
+		Color("dfd6c3"), Color("cfd4ce"), Color("e6e0d2"),
+	]
+	var sign_palette := [
+		Color("1f5d3c"), Color("1e4f8a"), Color("9e3228"),
+		Color("c67d22"), Color("2a6668"), Color("823850"),
+	]
+	var roof_col := Color("8b4536")
+	var dark_col := Color("252a2c")
+	var shutter_col := Color("6e7478")
+	var win_dark := Color("3b4852")
+	var trim_col := Color("c2c6c8")
+
+	var rot_y := atan2(face_normal.x, face_normal.z)
+	var b := Basis(Vector3.UP, rot_y)
+
+	for i in range(count):
+		var c_base := start_pos + axis_dir * ((float(i) + 0.5) * unit_w)
+		var wall_col: Color = wall_palette[(i + seed_offset) % wall_palette.size()]
+		var sign_col: Color = sign_palette[(i * 3 + seed_offset) % sign_palette.size()]
+		# Solid building body (overlaps adjacent units by 0.08m so zero cracks ever appear)
+		var body_center := c_base - face_normal * (depth * 0.5) + Vector3(0.0, height * 0.5, 0.0)
+		_st_box_rot_cw(st_solid, body_center, Vector3(unit_w + 0.08, height, depth), rot_y, wall_col)
+		# Party wall pilaster + horizontal cornice ledges
+		_st_box_rot_cw(st_solid, c_base + b * Vector3(-unit_w * 0.48, height * 0.5, 0.08), Vector3(0.32, height + 0.15, 0.28), rot_y, trim_col)
+		_st_box_rot_cw(st_solid, c_base + b * Vector3(0.0, height + 0.12, -0.55), Vector3(unit_w + 0.08, 0.24, 2.2), rot_y, roof_col)
+		_st_box_rot_cw(st_solid, c_base + b * Vector3(0.0, 3.35, 0.10), Vector3(unit_w + 0.06, 0.22, 0.34), rot_y, trim_col)
+		# Ground-floor shopfront opening / shutter
+		_st_box_rot_cw(st_solid, c_base + b * Vector3(0.0, 1.55, 0.04), Vector3(unit_w - 0.55, 3.05, 0.14), rot_y, shutter_col if (i + seed_offset) % 3 == 0 else dark_col)
+		# Fascia signboard box + glowing sign panel
+		_st_box_rot_cw(st_solid, c_base + b * Vector3(0.0, 3.85, 0.16), Vector3(unit_w - 0.38, 0.86, 0.20), rot_y, dark_col)
+		_st_box_rot_cw(st_glow, c_base + b * Vector3(0.0, 3.85, 0.28), Vector3(unit_w - 0.52, 0.72, 0.04), rot_y, sign_col.lightened(0.28))
+		# Upper-floor windows (1 or 2 floors depending on height)
+		var upper_floors := 2 if height >= 9.5 else 1
+		for fl in range(upper_floors):
+			var wy := 5.65 + fl * 3.15
+			for dx in [-unit_w * 0.24, unit_w * 0.24]:
+				_st_box_rot_cw(st_solid, c_base + b * Vector3(dx, wy + 0.68, 0.14), Vector3(1.85, 0.11, 0.34), rot_y, trim_col)
+				var lit := ((i * 5 + fl * 3 + seed_offset + (1 if dx > 0.0 else 0)) % 4 == 0)
+				if lit:
+					_st_box_rot_cw(st_glow, c_base + b * Vector3(dx, wy, 0.06), Vector3(1.65, 1.18, 0.06), rot_y, Color("ffd996"))
+				else:
+					_st_box_rot_cw(st_solid, c_base + b * Vector3(dx, wy, 0.06), Vector3(1.65, 1.18, 0.06), rot_y, win_dark)
+
+
+func _build_street_extensions_and_closures(parent: Node3D, m: Mats, cfg: Dictionary) -> void:
+	# Closes EVERY street vista so no player position ever sees an open road edge or empty horizon:
+	# 1. Continuous shophouse extensions on West Main, East Main, North Side, and South Side legs
+	#    (South Side leg leaves x=8.5..21.0 open road so hero corner camera at (13.2,1.85,19.6) stays 100% unobstructed!)
+	# 2. Elevated Malaysian LRT Viaduct crossing East-West over North Side Street (z=-56)
+	# 3. Four T-junction 3-storey commercial blocks + rooftop billboards at x=+-62 and z=+-66.
+	var ext := Node3D.new()
+	ext.name = "StreetClosures"
+	parent.add_child(ext)
+
+	var st_solid := SurfaceTool.new()
+	st_solid.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_glow := SurfaceTool.new()
+	st_glow.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	var z_main_opp: float = cfg.main_kerb_z + cfg.main_street_width + 1.6 # 19.4
+	var x_side_opp: float = cfg.side_kerb_x + cfg.side_street_width + 1.45 # 21.0
+
+	# --- A. Continuous shophouse row extensions along all 4 street legs ---
+	# 1. West Main Street North (continuing NeighbourRow from x=-36.0 to -54.0, facing +Z)
+	_append_shophouse_row(st_solid, st_glow, Vector3(-36.0, 0.0, cfg.unit_front_z), Vector3(-1, 0, 0), Vector3(0, 0, 1), 3, 6.0, 9.6, 7.4, 1)
+	# Extend five-foot-way overhang slab along West Main North extension
+	_st_box_cw(st_solid, Vector3(-45.0, cfg.ground_floor_height + 0.08, (cfg.unit_back_z + cfg.five_foot_front_z) * 0.5), Vector3(18.2, 0.22, cfg.five_foot_front_z - cfg.unit_back_z), Color("c4c8cb"), true)
+	# 2. West Main Street South (continuing AcrossMainStreetRow West from x=-27.5 to -54.5, facing -Z)
+	_append_shophouse_row(st_solid, st_glow, Vector3(-27.5, 0.0, z_main_opp), Vector3(-1, 0, 0), Vector3(0, 0, -1), 5, 5.4, 7.4, 7.5, 7)
+	# 3. East Main Street North (continuing from x=45.0 to 57.0, facing +Z)
+	_append_shophouse_row(st_solid, st_glow, Vector3(45.0, 0.0, 5.7), Vector3(1, 0, 0), Vector3(0, 0, 1), 2, 6.0, 7.4, 7.4, 13)
+	# 4. East Main Street South (continuing from x=45.0 to 57.0, facing -Z)
+	_append_shophouse_row(st_solid, st_glow, Vector3(45.0, 0.0, z_main_opp), Vector3(1, 0, 0), Vector3(0, 0, -1), 2, 6.0, 7.4, 7.4, 19)
+	# 5. North Side Street West (continuing SideStreetContinuation from z=-33.2 to -57.2, facing +X)
+	_append_shophouse_row(st_solid, st_glow, Vector3(cfg.unit_max_x + 2.1, 0.0, -33.2), Vector3(0, 0, -1), Vector3(1, 0, 0), 4, 6.0, 9.2, 7.4, 23)
+	# 6. North Side Street East (continuing AcrossSideStreetRow from z=-36.7 to -60.7, facing -X)
+	_append_shophouse_row(st_solid, st_glow, Vector3(x_side_opp, 0.0, -36.7), Vector3(0, 0, -1), Vector3(-1, 0, 0), 4, 6.0, 7.4, 7.4, 29)
+	# 7. South Side Street Leg — West side (z=+26.3 to +56.3, x=1.5..8.5, facing +X — clear of corner camera!)
+	_append_shophouse_row(st_solid, st_glow, Vector3(8.5, 0.0, 26.3), Vector3(0, 0, 1), Vector3(1, 0, 0), 5, 6.0, 7.4, 7.5, 31)
+	# 8. South Side Street Leg — East side (z=+26.3 to +56.3, x=21.0..28.4, facing -X)
+	_append_shophouse_row(st_solid, st_glow, Vector3(x_side_opp, 0.0, 26.3), Vector3(0, 0, 1), Vector3(-1, 0, 0), 5, 6.0, 7.4, 7.5, 37)
+
+	# --- B. Elevated Malaysian LRT Viaduct crossing East-West over North Side Street (z = -56.0) ---
+	var via_z := -56.0
+	var via_conc := Color("b8bec2")
+	var via_dark := Color("767e84")
+	var via_teal := Color("1f7666")
+	# Box-girder deck + underside + acoustic side parapet walls (spanning x = -48 .. +68)
+	_st_box_cw(st_solid, Vector3(10.0, 6.85, via_z), Vector3(116.0, 1.35, 7.4), via_conc, true)
+	_st_box_cw(st_solid, Vector3(10.0, 7.95, via_z + 3.65), Vector3(116.0, 1.15, 0.36), via_conc, true)
+	_st_box_cw(st_solid, Vector3(10.0, 7.95, via_z - 3.65), Vector3(116.0, 1.15, 0.36), via_conc, true)
+	# RapidKL-style green/teal transit stripe along viaduct parapet
+	_st_box_cw(st_solid, Vector3(10.0, 7.98, via_z + 3.85), Vector3(116.0, 0.34, 0.06), via_teal)
+	# Sculpted concrete T-piers straddling the side street cleanly (cars drive between x=9.2 and x=21.2!)
+	for px in [-24.0, -7.0, 8.8, 21.6, 38.0, 54.0]:
+		_st_box_cw(st_solid, Vector3(px, 3.0, via_z), Vector3(1.55, 6.4, 2.2), via_dark)
+		_st_box_cw(st_solid, Vector3(px, 6.05, via_z), Vector3(2.4, 0.72, 6.6), via_conc, true)
+	# Overhead green directional gantry signboard facing south (+Z) on viaduct
+	_st_box_cw(st_solid, Vector3(15.1, 8.65, via_z + 4.10), Vector3(9.4, 1.85, 0.22), Color("165e3a"))
+	_st_box_cw(st_glow, Vector3(15.1, 8.65, via_z + 4.24), Vector3(8.6, 1.25, 0.05), Color("d6f4e2"))
+	# Viaduct track-level lamp posts
+	for lx in [-12.0, 2.0, 15.1, 28.0, 42.0]:
+		_st_box_cw(st_solid, Vector3(lx, 10.2, via_z), Vector3(0.16, 3.6, 0.16), Color("586066"))
+		_st_box_cw(st_glow, Vector3(lx, 11.9, via_z + 0.65), Vector3(0.55, 0.10, 0.22), Color("ffdf9c"))
+
+	# --- C. Four 3-storey T-Junction closing blocks + rooftop billboards (100% sealing all 4 street ends!) ---
+	# 1. North T-junction behind LRT viaduct (z = -67.0, facing +Z, x = -40 .. +68)
+	_append_shophouse_row(st_solid, st_glow, Vector3(-40.0, 0.0, -67.0), Vector3(1, 0, 0), Vector3(0, 0, 1), 18, 6.0, 8.5, 11.4, 41)
+	# 2. South T-junction closing South Side Street leg (z = +65.0, facing -Z, x = -34 .. +62)
+	_append_shophouse_row(st_solid, st_glow, Vector3(-34.0, 0.0, 65.0), Vector3(1, 0, 0), Vector3(0, 0, -1), 16, 6.0, 8.5, 11.4, 53)
+	_add_rooftop_billboard(st_solid, st_glow, Vector3(15.1, 11.4, 65.5), 0.0, 11.5, 3.6, Color("1f6850"), Color("ffe8a6"))
+	# 3. West T-junction closing West Main Street & service lane (x = -63.0, facing +X, z = -26 .. +46)
+	_append_shophouse_row(st_solid, st_glow, Vector3(-63.0, 0.0, -26.0), Vector3(0, 0, 1), Vector3(1, 0, 0), 12, 6.0, 8.5, 11.4, 61)
+	_add_rooftop_billboard(st_solid, st_glow, Vector3(-63.5, 11.4, 12.5), PI * 0.5, 10.5, 3.4, Color("205082"), Color("d4eeff"))
+	# 4. East T-junction closing East Main Street (x = +63.0, facing -X, z = -26 .. +46)
+	_append_shophouse_row(st_solid, st_glow, Vector3(63.0, 0.0, -26.0), Vector3(0, 0, 1), Vector3(-1, 0, 0), 12, 6.0, 8.5, 11.4, 71)
+	_add_rooftop_billboard(st_solid, st_glow, Vector3(63.5, 11.4, 12.5), -PI * 0.5, 10.5, 3.4, Color("8a342a"), Color("ffe4b5"))
+
+	st_solid.generate_normals()
+	var solid_mat := m.solid_mat("distant_shophouse_solid", Color.WHITE, 0.04, 0.88)
+	solid_mat.vertex_color_use_as_albedo = true
+	m.part(ext, st_solid.commit(), Vector3.ZERO, solid_mat, false)
+
+	st_glow.generate_normals()
+	var glow_mat := m.emissive_mat("distant_shophouse_glow", Color.WHITE, Color.WHITE, 0.62, m.window_glow_materials)
+	glow_mat.vertex_color_use_as_albedo = true
+	glow_mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	m.part(ext, st_glow.commit(), Vector3.ZERO, glow_mat, false)
+
+
+func _add_rooftop_billboard(
+	st_solid: SurfaceTool,
+	st_glow: SurfaceTool,
+	base_pos: Vector3,
+	rot_y: float,
+	w: float,
+	h: float,
+	frame_col: Color,
+	face_col: Color
+) -> void:
+	var b := Basis(Vector3.UP, rot_y)
+	var steel := Color("4a5054")
+	for sx in [-w * 0.36, 0.0, w * 0.36]:
+		_st_box_rot_cw(st_solid, base_pos + b * Vector3(sx, 0.9, 0.0), Vector3(0.22, 1.8, 0.22), rot_y, steel)
+	_st_box_rot_cw(st_solid, base_pos + b * Vector3(0.0, 1.8 + h * 0.5, 0.0), Vector3(w, h, 0.34), rot_y, frame_col)
+	_st_box_rot_cw(st_glow, base_pos + b * Vector3(0.0, 1.8 + h * 0.5, 0.20), Vector3(w - 0.55, h - 0.55, 0.06), rot_y, face_col)
+	_st_box_rot_cw(st_glow, base_pos + b * Vector3(0.0, 1.8 + h * 0.5, -0.20), Vector3(w - 0.55, h - 0.55, 0.06), rot_y, face_col)
+
+
 func _build_distant_apartments(parent: Node3D, m: Mats, _cfg: Dictionary) -> void:
+	# Full 360-degree two-ring Malaysian mid-rise apartment skyline (PPR & walk-up flats)
+	# + batched low-poly tropical background tree belt.
+	# Baked into just 3 draw calls total (skyline solid, skyline lit windows, background trees)
+	# plus 1 visibility-ranged rooftop/balcony detail mesh -> keeps >= 120 fps effortlessly!
 	var bg := Node3D.new()
 	bg.name = "DistantSkyline"
 	parent.add_child(bg)
 
-	var block_mat := m.solid_mat("distant_flat", Color("bcc4cf"), 0.0, 0.94)
-	var block_trim := m.solid_mat("distant_flat_trim", Color("9aa4b2"), 0.0, 0.94)
-	var win_dark := m.solid_mat("distant_win_dark", Color("667280"), 0.0, 0.65)
-	var win_lit := m.emissive_mat("distant_win_lit", Color("ffe8b8"), Color("ffca78"), 0.55, m.window_glow_materials)
+	var st_body := SurfaceTool.new()
+	st_body.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_detail := SurfaceTool.new()
+	st_detail.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_lit := SurfaceTool.new()
+	st_lit.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_trees := SurfaceTool.new()
+	st_trees.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var blocks := [
-		{"pos": Vector3(17.5, 10.5, -94.0), "size": Vector3(13.5, 21.0, 10.0), "yaw": 0.0},
-		{"pos": Vector3(33.0, 8.5, -86.0), "size": Vector3(11.5, 17.0, 10.0), "yaw": 0.0},
-		{"pos": Vector3(-1.5, 9.0, -102.0), "size": Vector3(14.0, 18.0, 11.0), "yaw": 0.0},
-		{"pos": Vector3(68.0, 9.5, 13.5), "size": Vector3(14.5, 19.0, 10.0), "yaw": -PI * 0.5},
+	var tints := [
+		Color("c6ccd4"), Color("d4cec0"), Color("bcc4cf"),
+		Color("c8d0ca"), Color("d6c9bc"), Color("b6c0cc"),
 	]
-	for b in blocks:
-		var blk := Node3D.new()
-		blk.position = b.pos
-		blk.rotation.y = b.yaw
-		bg.add_child(blk)
+	var trim_tints := [
+		Color("949ea8"), Color("a49c8e"), Color("8894a2"),
+		Color("8da094"), Color("a49082"), Color("7f8d9c"),
+	]
+	var win_dark := Color("55616e")
+	var lit_colors := [Color("ffde9e"), Color("ffd082"), Color("fff0c8"), Color("d2eaff")]
+
+	# Inner ring (r ~ 50..85m) + Outer skyline ring (r ~ 86..126m) covering EVERY azimuth 0..360 deg!
+	var blocks := [
+		# --- North sector (-Z) ---
+		{"pos": Vector3(-34.0, 0.0, -82.0), "size": Vector3(22.0, 22.0, 12.0), "yaw": 0.05},
+		{"pos": Vector3(-8.0,  0.0, -90.0), "size": Vector3(22.0, 26.0, 12.0), "yaw": 0.0},
+		{"pos": Vector3(17.5,  0.0, -88.0), "size": Vector3(20.0, 24.0, 11.0), "yaw": -0.04},
+		{"pos": Vector3(41.0,  0.0, -82.0), "size": Vector3(22.0, 20.0, 12.0), "yaw": 0.06},
+		{"pos": Vector3(66.0,  0.0, -76.0), "size": Vector3(22.0, 23.0, 12.0), "yaw": -0.35},
+		{"pos": Vector3(-56.0, 0.0, -72.0), "size": Vector3(22.0, 21.0, 12.0), "yaw": 0.35},
+		# Outer north skyline
+		{"pos": Vector3(-22.0, 0.0, -112.0), "size": Vector3(28.0, 32.0, 14.0), "yaw": 0.0},
+		{"pos": Vector3(8.0,   0.0, -116.0), "size": Vector3(28.0, 35.0, 14.0), "yaw": 0.03},
+		{"pos": Vector3(38.0,  0.0, -110.0), "size": Vector3(28.0, 30.0, 14.0), "yaw": -0.04},
+		{"pos": Vector3(-54.0, 0.0, -104.0), "size": Vector3(26.0, 29.0, 14.0), "yaw": 0.18},
+		{"pos": Vector3(70.0,  0.0, -100.0), "size": Vector3(26.0, 31.0, 14.0), "yaw": -0.22},
+
+		# --- East sector (+X) ---
+		{"pos": Vector3(78.0,  0.0, -48.0), "size": Vector3(22.0, 22.0, 12.0), "yaw": -PI * 0.5 + 0.06},
+		{"pos": Vector3(80.0,  0.0, -20.0), "size": Vector3(24.0, 25.0, 12.0), "yaw": -PI * 0.5},
+		{"pos": Vector3(80.0,  0.0,  10.0), "size": Vector3(24.0, 23.0, 12.0), "yaw": -PI * 0.5 - 0.04},
+		{"pos": Vector3(78.0,  0.0,  38.0), "size": Vector3(22.0, 21.0, 12.0), "yaw": -PI * 0.5 + 0.05},
+		{"pos": Vector3(68.0,  0.0,  64.0), "size": Vector3(22.0, 22.0, 12.0), "yaw": -PI * 0.25},
+		# Outer east skyline
+		{"pos": Vector3(106.0, 0.0, -56.0), "size": Vector3(28.0, 31.0, 14.0), "yaw": -PI * 0.5},
+		{"pos": Vector3(108.0, 0.0, -24.0), "size": Vector3(30.0, 34.0, 14.0), "yaw": -PI * 0.5},
+		{"pos": Vector3(108.0, 0.0,  12.0), "size": Vector3(30.0, 32.0, 14.0), "yaw": -PI * 0.5},
+		{"pos": Vector3(104.0, 0.0,  46.0), "size": Vector3(28.0, 29.0, 14.0), "yaw": -PI * 0.5},
+		{"pos": Vector3(92.0,  0.0,  78.0), "size": Vector3(28.0, 30.0, 14.0), "yaw": -PI * 0.30},
+
+		# --- South sector (+Z) ---
+		{"pos": Vector3(44.0,  0.0,  82.0), "size": Vector3(24.0, 24.0, 12.0), "yaw": PI - 0.05},
+		{"pos": Vector3(15.0,  0.0,  84.0), "size": Vector3(24.0, 26.0, 12.0), "yaw": PI},
+		{"pos": Vector3(-14.0, 0.0,  82.0), "size": Vector3(24.0, 22.0, 12.0), "yaw": PI + 0.04},
+		{"pos": Vector3(-44.0, 0.0,  78.0), "size": Vector3(22.0, 21.0, 12.0), "yaw": PI + 0.12},
+		{"pos": Vector3(-68.0, 0.0,  62.0), "size": Vector3(22.0, 22.0, 12.0), "yaw": PI * 0.72},
+		# Outer south skyline
+		{"pos": Vector3(58.0,  0.0, 108.0), "size": Vector3(28.0, 32.0, 14.0), "yaw": PI},
+		{"pos": Vector3(26.0,  0.0, 112.0), "size": Vector3(30.0, 35.0, 14.0), "yaw": PI},
+		{"pos": Vector3(-8.0,  0.0, 110.0), "size": Vector3(30.0, 31.0, 14.0), "yaw": PI},
+		{"pos": Vector3(-42.0, 0.0, 106.0), "size": Vector3(28.0, 30.0, 14.0), "yaw": PI},
+		{"pos": Vector3(-76.0, 0.0,  90.0), "size": Vector3(28.0, 29.0, 14.0), "yaw": PI * 0.75},
+
+		# --- West sector (-X) ---
+		{"pos": Vector3(-80.0, 0.0,  36.0), "size": Vector3(24.0, 23.0, 12.0), "yaw": PI * 0.5 - 0.05},
+		{"pos": Vector3(-82.0, 0.0,   8.0), "size": Vector3(24.0, 26.0, 12.0), "yaw": PI * 0.5},
+		{"pos": Vector3(-80.0, 0.0, -20.0), "size": Vector3(24.0, 24.0, 12.0), "yaw": PI * 0.5 + 0.04},
+		{"pos": Vector3(-76.0, 0.0, -48.0), "size": Vector3(22.0, 22.0, 12.0), "yaw": PI * 0.5 + 0.10},
+		# Outer west skyline
+		{"pos": Vector3(-108.0, 0.0,  48.0), "size": Vector3(28.0, 31.0, 14.0), "yaw": PI * 0.5},
+		{"pos": Vector3(-110.0, 0.0,  16.0), "size": Vector3(30.0, 34.0, 14.0), "yaw": PI * 0.5},
+		{"pos": Vector3(-110.0, 0.0, -18.0), "size": Vector3(30.0, 33.0, 14.0), "yaw": PI * 0.5},
+		{"pos": Vector3(-104.0, 0.0, -52.0), "size": Vector3(28.0, 30.0, 14.0), "yaw": PI * 0.5},
+
+		# --- Mid-depth infill blocks tucked directly behind nearby shophouse quadrants ---
+		{"pos": Vector3(-28.0, 0.0, -34.0), "size": Vector3(22.0, 17.5, 11.0), "yaw": 0.04},
+		{"pos": Vector3(-42.0, 0.0,  44.0), "size": Vector3(22.0, 18.0, 11.0), "yaw": PI - 0.06},
+		{"pos": Vector3(-12.0, 0.0,  44.0), "size": Vector3(20.0, 16.5, 11.0), "yaw": PI + 0.04},
+		{"pos": Vector3(44.0,  0.0, -28.0), "size": Vector3(22.0, 18.5, 11.0), "yaw": -PI * 0.5 + 0.05},
+		{"pos": Vector3(44.0,  0.0,  44.0), "size": Vector3(22.0, 17.5, 11.0), "yaw": -PI * 0.5 - 0.05},
+	]
+
+	for idx in range(blocks.size()):
+		var b: Dictionary = blocks[idx]
 		var s: Vector3 = b.size
-		m.box(blk, Vector3.ZERO, s, block_mat, false)
-		m.box(blk, Vector3(0, s.y * 0.5 + 0.45, 0), Vector3(s.x + 0.3, 0.9, s.z + 0.3), block_trim, false)
-		m.box(blk, Vector3(-s.x * 0.18, s.y * 0.5 + 1.6, 0), Vector3(3.4, 2.1, 3.2), block_trim, false)
-		var floors := int(s.y / 2.8)
-		for fl in range(2, floors):
-			var fy := -s.y * 0.5 + fl * 2.8
-			m.box(blk, Vector3(0.0, fy - 0.55, s.z * 0.5 + 0.18), Vector3(s.x + 0.2, 0.16, 0.36), block_trim, false)
-			for col in range(-2, 3):
-				var is_lit := ((fl * 7 + col * 5 + int(b.pos.x)) % 7 == 0)
-				m.box(blk, Vector3(col * 2.25, fy + 0.05, s.z * 0.5 + 0.05), Vector3(1.15, 0.85, 0.06), win_lit if is_lit else win_dark, false)
+		var yaw: float = b.yaw
+		var base_p: Vector3 = b.pos
+		var c_pos := Vector3(base_p.x, s.y * 0.5, base_p.z)
+		var col: Color = tints[idx % tints.size()]
+		var tcol: Color = trim_tints[idx % trim_tints.size()]
+		var rot_b := Basis(Vector3.UP, yaw)
+
+		# Main concrete tower mass
+		_st_box_rot_cw(st_body, c_pos, s, yaw, col)
+		# Roof parapet & lift motor penthouse (detail mesh with visibility range!)
+		_st_box_rot_cw(st_detail, c_pos + Vector3(0.0, s.y * 0.5 + 0.45, 0.0), Vector3(s.x + 0.35, 0.9, s.z + 0.35), yaw, tcol)
+		_st_box_rot_cw(st_detail, c_pos + rot_b * Vector3(-s.x * 0.16, s.y * 0.5 + 1.85, 0.0), Vector3(4.2, 2.4, 3.8), yaw, tcol)
+		# Floor ledges & dark/lit apartment windows on front (+Z) face (facing toward the town center!)
+		var floors := int(s.y / 3.0)
+		var cols := maxi(4, int(s.x / 3.4))
+		var col_step := (s.x - 2.6) / float(maxi(1, cols - 1))
+		for fl in range(1, floors):
+			var fy := fl * 3.0
+			_st_box_rot_cw(st_detail, base_p + rot_b * Vector3(0.0, fy - 0.55, s.z * 0.5 + 0.16), Vector3(s.x + 0.2, 0.18, 0.32), yaw, tcol)
+			for ci in range(cols):
+				var wx := -(s.x - 2.6) * 0.5 + float(ci) * col_step
+				var h_val := (fl * 13 + ci * 7 + idx * 11) % 11
+				if h_val < 3:
+					var lcol: Color = lit_colors[(fl + ci + idx) % lit_colors.size()]
+					_st_box_rot_cw(st_lit, base_p + rot_b * Vector3(wx, fy + 0.15, s.z * 0.5 + 0.06), Vector3(1.45, 1.02, 0.06), yaw, lcol)
+				else:
+					_st_box_rot_cw(st_body, base_p + rot_b * Vector3(wx, fy + 0.15, s.z * 0.5 + 0.06), Vector3(1.45, 1.02, 0.06), yaw, win_dark)
+
+	# --- Batched Low-Poly Tropical Background Tree Belt (fills gaps behind shophouses & along T-junctions) ---
+	var tree_spots := [
+		# Along North LRT viaduct & T-junction
+		Vector3(-22.0, 0.0, -50.0), Vector3(-8.0, 0.0, -50.0), Vector3(5.0, 0.0, -61.5),
+		Vector3(24.0, 0.0, -61.5), Vector3(36.0, 0.0, -52.0), Vector3(48.0, 0.0, -56.0),
+		# Behind West & East Main Street shophouses + T-junctions
+		Vector3(-56.5, 0.0, 4.0), Vector3(-56.5, 0.0, 19.5), Vector3(-56.5, 0.0, -14.0),
+		Vector3(-42.0, 0.0, -17.0), Vector3(-24.0, 0.0, -18.0), Vector3(-12.0, 0.0, -19.0),
+		Vector3(56.5, 0.0, 3.5), Vector3(56.5, 0.0, 21.0), Vector3(56.5, 0.0, -12.0),
+		Vector3(34.0, 0.0, -16.0), Vector3(36.0, 0.0, -34.0), Vector3(36.0, 0.0, 32.0),
+		# Along South Side Street leg & T-junction
+		Vector3(6.0, 0.0, 58.5), Vector3(23.5, 0.0, 58.5), Vector3(-10.0, 0.0, 58.0),
+		Vector3(36.0, 0.0, 58.0), Vector3(-26.0, 0.0, 32.0), Vector3(-6.0, 0.0, 32.0),
+		# Mid-distance tree clusters around apartment bases
+		Vector3(-54.0, 0.0, -34.0), Vector3(-54.0, 0.0, 36.0), Vector3(54.0, 0.0, -36.0),
+		Vector3(54.0, 0.0, 36.0), Vector3(0.0, 0.0, -76.0), Vector3(30.0, 0.0, -76.0),
+		Vector3(0.0, 0.0, 74.0), Vector3(30.0, 0.0, 74.0),
+	]
+	var trunk_col := Color("564638")
+	var leaf_greens := [Color("345736"), Color("3e643a"), Color("2c4c32"), Color("486e40")]
+	for ti in range(tree_spots.size()):
+		var tp: Vector3 = tree_spots[ti]
+		var sc := 0.92 + float((ti * 17) % 5) * 0.14
+		var lcol: Color = leaf_greens[ti % leaf_greens.size()]
+		var lcol_hi := lcol.lightened(0.14)
+		# Trunk
+		_st_box_cw(st_trees, tp + Vector3(0.0, 2.6 * sc, 0.0), Vector3(0.72 * sc, 5.2 * sc, 0.72 * sc), trunk_col)
+		# Layered broad Malaysian rain-tree crown (3 overlapping offset masses, zero alpha overdraw!)
+		_st_box_cw(st_trees, tp + Vector3(0.0, 6.2 * sc, 0.0), Vector3(6.8 * sc, 3.0 * sc, 6.4 * sc), lcol, true)
+		_st_box_cw(st_trees, tp + Vector3(1.6 * sc, 7.6 * sc, -1.1 * sc), Vector3(4.6 * sc, 2.4 * sc, 4.4 * sc), lcol_hi)
+		_st_box_cw(st_trees, tp + Vector3(-1.5 * sc, 7.2 * sc, 1.2 * sc), Vector3(4.4 * sc, 2.2 * sc, 4.5 * sc), lcol.darkened(0.08))
+
+	st_body.generate_normals()
+	var body_mat := m.solid_mat("distant_skyline_body", Color.WHITE, 0.0, 0.94)
+	body_mat.vertex_color_use_as_albedo = true
+	m.part(bg, st_body.commit(), Vector3.ZERO, body_mat, false)
+
+	st_detail.generate_normals()
+	var detail_mi := m.part(bg, st_detail.commit(), Vector3.ZERO, body_mat, false)
+	detail_mi.visibility_range_end = 135.0
+	detail_mi.visibility_range_end_margin = 15.0
+
+	st_lit.generate_normals()
+	var lit_mat := m.emissive_mat("distant_skyline_lit", Color.WHITE, Color("ffcf80"), 0.58, m.window_glow_materials)
+	lit_mat.vertex_color_use_as_albedo = true
+	lit_mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	m.part(bg, st_lit.commit(), Vector3.ZERO, lit_mat, false)
+
+	st_trees.generate_normals()
+	var tree_mat := m.solid_mat("distant_tree_belt", Color.WHITE, 0.0, 0.92)
+	tree_mat.vertex_color_use_as_albedo = true
+	var tree_mi := m.part(bg, st_trees.commit(), Vector3.ZERO, tree_mat, false)
+	tree_mi.visibility_range_end = 155.0
+	tree_mi.visibility_range_end_margin = 15.0
