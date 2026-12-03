@@ -180,26 +180,29 @@ const TABLES := {
 		"pos": Vector3(9.30, 0.4, -0.35), "rot_y": PI / 2, "zone": "expansion", "locked": true,
 		"seat": Vector3(9.30, 0.0, 0.57), "seat_yaw": PI,
 		"stand": Vector3(8.20, 0.87, -0.35), "aim": Vector3(9.30, 0.80, -0.35),
-		"to_seat": [], "from_seat": [], "nearest_exit": "side",
+		"to_seat": [Vector3(7.80, 0.0, 5.65), Vector3(8.20, 0.0, 5.65), Vector3(8.20, 0.0, 0.57), Vector3(9.30, 0.0, 0.57)],
+		"from_seat": [Vector3(8.20, 0.0, 0.57), Vector3(8.20, 0.0, 5.65), Vector3(7.80, 0.0, 5.65)], "nearest_exit": "side",
 	},
 	10: {
 		"pos": Vector3(9.30, 0.4, 2.25), "rot_y": PI / 2, "zone": "expansion", "locked": true,
 		"seat": Vector3(9.30, 0.0, 3.17), "seat_yaw": PI,
 		"stand": Vector3(8.20, 0.87, 2.25), "aim": Vector3(9.30, 0.80, 2.25),
-		"to_seat": [], "from_seat": [], "nearest_exit": "side",
+		"to_seat": [Vector3(7.80, 0.0, 5.65), Vector3(8.20, 0.0, 5.65), Vector3(8.20, 0.0, 3.17), Vector3(9.30, 0.0, 3.17)],
+		"from_seat": [Vector3(8.20, 0.0, 3.17), Vector3(8.20, 0.0, 5.65), Vector3(7.80, 0.0, 5.65)], "nearest_exit": "side",
 	},
 	11: {
 		"pos": Vector3(9.30, 0.4, 4.85), "rot_y": PI / 2, "zone": "expansion", "locked": true,
 		"seat": Vector3(9.30, 0.0, 5.77), "seat_yaw": PI,
 		"stand": Vector3(8.20, 0.87, 4.85), "aim": Vector3(9.30, 0.80, 4.85),
-		"to_seat": [], "from_seat": [], "nearest_exit": "side",
+		"to_seat": [Vector3(7.80, 0.0, 5.77), Vector3(9.30, 0.0, 5.77)],
+		"from_seat": [Vector3(8.20, 0.0, 5.77), Vector3(7.80, 0.0, 5.65)], "nearest_exit": "side",
 	},
 }
 
-static func active_table_numbers() -> Array[int]:
+static func active_table_numbers(expanded := false) -> Array[int]:
 	var ids: Array[int] = []
 	for number in TABLES:
-		if not TABLES[number].locked:
+		if expanded or not TABLES[number].locked:
 			ids.append(number)
 	ids.sort()
 	return ids

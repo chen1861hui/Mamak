@@ -6,6 +6,7 @@ const Diner = preload("res://diner.gd")
 const Dishwash = preload("res://dishwash.gd")
 const Layout = preload("res://layout_v3.gd")
 const GrillSlot = preload("res://grill_slot.gd")
+const ComputerOS = preload("res://ui/computer_os.gd")
 const READY := 4.0
 const BURN := 11.0
 const REACH := 3.2
@@ -22,6 +23,7 @@ const EYE_OFFSET := 0.71
 const EYE_HEIGHT := BODY_HEIGHT * 0.5 + EYE_OFFSET
 # Height of an item's collision centre above the surface it rests on.
 const ITEM_LIFT := {"crate":0.163}
+const SUPPLY_ITEMS := ["crate","premade","plates"]
 # Free worktop spots used when a saved shift resumes without the second station.
 const STASH_SPOTS := [Vector3(-1.62,1.003,-0.18),Vector3(-2.15,1.003,-0.22),Vector3(-1.62,1.003,0.30),
 	Vector3(1.62,1.003,-0.22),Vector3(2.15,1.003,-0.22),Vector3(2.62,1.003,-0.28)]
@@ -37,7 +39,7 @@ var prep_ball: PrepDough:
 		if _tag()=="dough":
 			return hit.collider.get_node("Item/Dough")
 		return null
-const ITEM_NAMES := {"":"空手","mix":"面料","raw":"生饼","plate":"空盘","dirty":"脏盘子","meal":"一盘 roti kosong","cooked":"熟饼","crate":"面料箱"}
+const ITEM_NAMES := {"":"空手","mix":"面料","raw":"生饼","plate":"空盘","dirty":"脏盘子","meal":"一盘 roti kosong","cooked":"熟饼","crate":"面料箱","premade":"成品面团箱","plates":"盘子箱"}
 var tips := ConfigFile.new()
 var tips_file := "user://kitchen-tips.cfg"
 var tip_key := ""
@@ -50,6 +52,8 @@ const Worker = preload("res://shift_worker.gd")
 var local_worker := Worker.new()
 var actor := local_worker
 var network := preload("res://shift_network.gd").new()
+var computer_os := ComputerOS.new()
+var computer_session := 0
 var next_dish_id := 1
 var hand: String:
 	get: return actor.hand
@@ -118,7 +122,7 @@ func _ready() -> void:
 		tips.load(tips_file)
 	stations = art.build(self)
 	add_child(dishwash)
-	dishwash.build(art,stations.plate,Service.PLATE_COUNT)
+	dishwash.build(art,stations.plate,stations.stack,Service.MAX_PLATE_COUNT)
 	for child in get_children():
 		if child is StaticBody3D and child.get_meta("tag","")=="table":
 			tables[int(child.get_meta("table_number"))] = child
@@ -144,6 +148,9 @@ func _ready() -> void:
 	for spot in GRILL_SPOTS:
 		grill_slots.append(GrillSlot.new(spot,art.spatula(self)))
 	_build_hud()
+	canvas.add_child(computer_os)
+	computer_os.command.connect(_computer_command)
+	computer_os.close_requested.connect(_close_computer)
 	_pause(true)
 
 func _notification(what: int) -> void:
@@ -338,6 +345,8 @@ func _summary_active() -> bool:
 	return service != null and (service.closed or service.bankrupt)
 
 func _pause(on: bool) -> void:
+	if on and computer_os.visible:
+		_close_computer()
 	paused = on
 	overlay.visible = on
 	pending = ""
@@ -355,6 +364,11 @@ func quit_game() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not is_node_ready():
+		return
+	if computer_os.visible:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			_close_computer()
+			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
@@ -484,6 +498,8 @@ func _physics_process(dt: float) -> void:
 			save_now = true
 	_autosave(dt)
 	if _summary_active():
+		if computer_os.visible:
+			_close_computer()
 		jump_requested = false
 		_end_drag()
 		_move_player(dt,Vector2.ZERO,false)
@@ -500,9 +516,9 @@ func _physics_process(dt: float) -> void:
 	if not network.is_guest():
 		art.daylight.advance(dt)
 	var axis := Vector2.ZERO
-	if not paused:
+	if not paused and not computer_os.visible:
 		axis = Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W))).normalized()
-	var sprinting := not paused and hand!="crate" and Input.is_physical_key_pressed(KEY_SHIFT)
+	var sprinting := not paused and not computer_os.visible and hand not in SUPPLY_ITEMS and Input.is_physical_key_pressed(KEY_SHIFT)
 	_move_player(dt,axis,sprinting)
 	_update_bob(dt,sprinting)
 	var query := PhysicsRayQueryParameters3D.create(cam.global_position,cam.global_position-cam.global_basis.z*REACH,1,[player.get_rid()])
@@ -528,10 +544,12 @@ func _physics_process(dt: float) -> void:
 		spatula.global_transform = GrillSlot.spatula_rest(cam.global_transform)
 	notice_time = maxf(0,notice_time-dt)
 	_update_hud()
+	if computer_os.visible:
+		computer_os.update_display(service,art.daylight.clock_text())
 
 func _move_player(dt: float, axis: Vector2, wants_sprint: bool) -> void:
 	var direction := player.basis * Vector3(axis.x,0.0,axis.y)
-	var speed := CRATE_WALK_SPEED if hand=="crate" else (SPRINT_SPEED if wants_sprint else WALK_SPEED)
+	var speed := CRATE_WALK_SPEED if hand in SUPPLY_ITEMS else (SPRINT_SPEED if wants_sprint else WALK_SPEED)
 	var vertical := player.velocity.y - GRAVITY * dt
 	if jump_requested and player.is_on_floor():
 		vertical = JUMP_SPEED
@@ -542,14 +560,14 @@ func _move_player(dt: float, axis: Vector2, wants_sprint: bool) -> void:
 	player.position.z = clampf(player.position.z,Layout.PLAYER_Z_MIN,Layout.PLAYER_Z_MAX)
 
 func _update_bob(dt: float, sprinting: bool) -> void:
-	if not view_bob or placing or drag_action!="" or paused:
+	if not view_bob or placing or drag_action!="" or paused or computer_os.visible:
 		_set_bob(Vector2.ZERO,0.0)
 		return
 	var velocity := player.get_real_velocity()
 	var speed := Vector2(velocity.x,velocity.z).length() if player.is_on_floor() else 0.0
 	bob_phase = fposmod(bob_phase + speed * 2.4 * dt,TAU)
 	var amount := clampf(speed/WALK_SPEED,0.0,1.0) * (1.35 if sprinting else 1.0)
-	if hand=="crate":
+	if hand in SUPPLY_ITEMS:
 		amount *= 0.55
 	var sway := sin(bob_phase) * amount
 	var offset := Vector2(0.014*sway,0.015*cos(bob_phase*2.0)*amount)
@@ -597,6 +615,62 @@ func _act(action: String) -> void:
 		dishwash.scrub()
 	elif action=="wash_all" and _tag()=="sink" and hand=="" and dishwash.needs_scrub():
 		dishwash.scrub_complete()
+
+func staff_interact(worker, target: StaticBody3D, action: String) -> void:
+	var previous = actor
+	actor = worker
+	actor.hit = {"collider":target}
+	_act(action)
+	actor.hit = {}
+	actor = previous
+
+# ---- kitchen computer (local input and host session) ----
+
+func _request_computer() -> void:
+	if not service.open_computer(actor.station):
+		_tell(service.computer_prompt())
+		return
+	if actor == local_worker:
+		_show_computer(service.computer_session)
+	else:
+		network.computer_opened.rpc_id(actor.peer, service.computer_session)
+
+func _show_computer(session: int) -> void:
+	computer_session = session
+	if paused or _summary_active():
+		_close_computer()
+		return
+	pending = ""
+	jump_requested = false
+	_end_drag()
+	_set_bob(Vector2.ZERO,0.0)
+	computer_os.open_desktop()
+	computer_os.update_display(service,art.daylight.clock_text())
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _close_computer() -> void:
+	_computer_command("close","",0)
+	computer_os.hide()
+	computer_session = 0
+	if not paused and not _summary_active():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _computer_command(action: String, key: String, value: int) -> void:
+	if computer_session == 0:
+		return
+	if network.is_guest():
+		network.computer_click.rpc_id(1,computer_session,action,key,value)
+	else:
+		var message := run_computer_action(local_worker.station,computer_session,action,key,value)
+		computer_os.report(message)
+		computer_os.update_display(service,art.daylight.clock_text())
+
+func run_computer_action(station: int, session: int, action: String, key: String, value: int) -> String:
+	if not service or network.is_guest():
+		return ""
+	var message := service.computer_action(station,session,action,key,value)
+	save_now = true
+	return message
 
 func _tag() -> String:
 	return "" if hit.is_empty() or not is_instance_valid(hit.collider) or hit.collider.is_queued_for_deletion() else str(hit.collider.get_meta("tag",""))
@@ -659,8 +733,12 @@ func item_model(parent: Node3D, item: String, folds := 0) -> Node3D:
 		return holder
 	if item=="raw":
 		return art.roti(parent)
-	if item=="crate":
-		return art.crate(parent)
+	if item in SUPPLY_ITEMS:
+		var crate: Node3D = art.crate(parent)
+		if item != "crate":
+			var label_color := Color("f3cb80") if item == "premade" else Color("b9e8db")
+			art.sign_text(crate,Vector3(0,0.21,0.203),"DOH SIAP" if item == "premade" else "PINGGAN",0.0012,label_color)
+		return crate
 	if item=="dirty":
 		return dishwash.dirty_plate(parent)
 	return _dish(parent,item!="plate",item!="cooked")
@@ -669,7 +747,7 @@ func _set_hand(item: String, folds := 0, stock := 0) -> void:
 	_set_place(false)
 	hand = item
 	actor.dough_folds = folds
-	actor.stock = stock if item=="crate" else 0
+	actor.stock = stock if item in SUPPLY_ITEMS else 0
 	if actor != local_worker:
 		return
 	notice_time = 0.0
@@ -681,7 +759,7 @@ func _set_hand(item: String, folds := 0, stock := 0) -> void:
 	carry_model = item_model(cam,hand,folds)
 	carry_model.position = Vector3(0.24,-0.24,-0.55)
 	carry_model.rotation.x = 0.15
-	if hand=="crate":
+	if hand in SUPPLY_ITEMS:
 		carry_model.position = Vector3(0.0,-0.47,-0.62)
 		carry_model.rotation.x = 0.05
 	if hand=="raw":
@@ -721,11 +799,11 @@ func _can_place(free: bool) -> bool:
 	var tag := _tag()
 	if tag not in ["table","counter","ground"]:
 		return false
-	if tag=="ground" and hand!="crate":
+	if tag=="ground" and hand not in SUPPLY_ITEMS:
 		return false
 	if (free or tag in ["counter","ground"]) and hit.normal.y < 0.8:
 		return false
-	if tag=="table" and hand in ["mix","raw","crate","dirty"]:
+	if tag=="table" and (hand in SUPPLY_ITEMS or hand in ["mix","raw","dirty"]):
 		return false
 	if tag=="table" and hit.collider.get_meta("locked",false) and hand not in ["meal","cooked"]:
 		return false
@@ -736,7 +814,7 @@ func _can_place(free: bool) -> bool:
 		if Vector2(maxf(absf(rel.x)-half.x,0),maxf(absf(rel.z)-half.z,0)).length()<0.24:
 			return false
 	for dish in get_tree().get_nodes_in_group("dishes"):
-		var gap: float = 0.62 if hand=="crate" or dish.get_meta("item")=="crate" else 0.48
+		var gap: float = 0.62 if hand in SUPPLY_ITEMS or dish.get_meta("item") in SUPPLY_ITEMS else 0.48
 		if Vector2(dish.global_position.x-p.x,dish.global_position.z-p.z).length()<gap and absf(dish.global_position.y-p.y)<0.6:
 			return false
 	return true
@@ -747,7 +825,7 @@ func _place() -> void:
 		return
 	var meal := hand in ["meal","cooked"]
 	var table_number := int(hit.collider.get_meta("table_number",0)) if _tag()=="table" else 0
-	if service and table_number and Layout.is_locked_table(table_number):
+	if service and table_number and service.table_locked(table_number):
 		_tell(service.refuse_meal_reason(table_number))
 		return
 	if service and meal and table_number and not carried_served:
@@ -755,7 +833,7 @@ func _place() -> void:
 			_tell(service.refuse_meal_reason(table_number))
 			return
 	var at := _drop_point(placing)
-	var body := spawn_dish(at+Vector3.UP*ITEM_LIFT.get(hand,0.045),hand,next_dish_id,actor.dough_folds,actor.stock)
+	var body := spawn_dish(at+Vector3.UP*_item_lift(hand),hand,next_dish_id,actor.dough_folds,actor.stock)
 	next_dish_id += 1
 	body.rotation.y = angle if placing else 0.0
 	if meal and table_number and not carried_served:
@@ -780,7 +858,7 @@ func spawn_dish(pos: Vector3,item: String,id: int,folds := 0,stock := 0) -> Stat
 	var size := Vector3(0.46,0.085,0.46)
 	if item=="mix":
 		size = Vector3(0.34,0.15,0.34)
-	elif item=="crate":
+	elif item in SUPPLY_ITEMS:
 		size = Vector3(0.50,0.32,0.38)
 	var body := art.surface(self,pos,size,"dough" if item=="mix" else "dish")
 	body.set_meta("id",id)
@@ -790,13 +868,16 @@ func spawn_dish(pos: Vector3,item: String,id: int,folds := 0,stock := 0) -> Stat
 	body.add_to_group("dishes")
 	var model := item_model(body,item,folds)
 	model.name = "Item"
-	model.position.y = -ITEM_LIFT.get(item,0.045)
+	model.position.y = -_item_lift(item)
 	if item=="mix":
 		model.get_node("Dough").add_to_group("working_dough")
 	return body
 
-func drop_crate(spot: Vector3, stock: int) -> void:
-	var body := spawn_dish(spot+Vector3.UP*ITEM_LIFT.crate,"crate",next_dish_id,0,stock)
+func _item_lift(item: String) -> float:
+	return ITEM_LIFT.crate if item in SUPPLY_ITEMS else 0.045
+
+func drop_supply(spot: Vector3, item: String, stock: int) -> void:
+	var body := spawn_dish(spot+Vector3.UP*_item_lift(item),item,next_dish_id,0,stock)
 	body.rotation.y = 0.12*sin(spot.x*3.0+spot.z)
 	next_dish_id += 1
 	save_now = true
@@ -845,20 +926,20 @@ func has_food_or_stock() -> bool:
 		if slot.bread and not slot.ruined:
 			return true
 	for w in _workers():
-		if w.hand in ["mix","raw","cooked","meal","crate"]:
+		if w.hand in ["mix","raw","cooked","meal","crate","premade"]:
 			return true
 	for d in get_tree().get_nodes_in_group("dishes"):
-		if d.get_meta("item") in ["mix","raw","cooked","meal","crate"] and not d.get_meta("eating",false):
+		if d.get_meta("item") in ["mix","raw","cooked","meal","crate","premade"] and not d.get_meta("eating",false):
 			return true
 	return false
 
 func crate_portions() -> int:
 	var total := 0
 	for w in _workers():
-		if w.hand=="crate":
+		if w.hand in ["crate","premade"]:
 			total += w.stock
 	for d in get_tree().get_nodes_in_group("dishes"):
-		if d.get_meta("item")=="crate":
+		if d.get_meta("item") in ["crate","premade"]:
 			total += int(d.get_meta("stock"))
 	return total
 
@@ -884,6 +965,8 @@ func show_stack(count: int) -> void:
 
 func dirty_plate_count() -> int:
 	var count := 0
+	if service and service.staff.worker.hand == "dirty":
+		count += 1
 	if dishwash.has_plate and dishwash.scrubs < Dishwash.SCRUBS:
 		count += 1
 	for w in _workers():
@@ -943,7 +1026,7 @@ func _use() -> void:
 				_tell(service.collect(actor.view.global_position))
 		"computer":
 			if service and hand=="":
-				_tell(service.buy_crate())
+				_request_computer()
 		"sign":
 			if service:
 				var was_open := service.open
@@ -953,8 +1036,8 @@ func _use() -> void:
 				elif message!="":
 					_tell(message)
 		"bowl":
-			if hand=="crate" and service:
-				var message := service.pour_crate(actor.stock)
+			if hand in ["crate","premade"] and service:
+				var message := service.pour_crate(actor.stock,hand=="premade")
 				_set_hand("")
 				_tell(message)
 			elif hand=="":
@@ -962,7 +1045,11 @@ func _use() -> void:
 					_tell("面料碗空了。到厨房后角电脑订货，或走后门把面料箱搬来倒入。")
 					return
 				portions += 1
-				_set_hand("mix")
+				var folds := 0
+				if service and service.premade_stock > 0:
+					service.premade_stock -= 1
+					folds = PrepDough.FOLDS
+				_set_hand("mix",folds)
 		"counter", "ground":
 			if hand!="":
 				_place()
@@ -990,7 +1077,11 @@ func _use() -> void:
 			elif slot.bread and hand=="raw":
 				_tell("这个位置已有 roti · 瞄准空位下锅")
 		"stack":
-			if hand=="":
+			if hand=="plates" and service:
+				var message := service.add_plate_delivery(actor.stock)
+				_set_hand("")
+				_tell(message)
+			elif hand=="":
 				if service and not service.take_plate():
 					_tell("盘叠空了，去厨房右后角水槽洗脏盘子。")
 					return
@@ -1063,8 +1154,8 @@ func _update_hud() -> void:
 	if service:
 		goal.text = "%s　·　第 %d 天　·　%s　｜　钱箱 RM %.2f" % [art.daylight.clock_text(),service.day,service.objective(),service.wallet_sen/100.0]
 		status.text = "%s　·　面料碗 %d 份　·　盘叠 %d　·　已用面团 %d　·　报废 %d" % ["锅铲" if spatula.visible else ITEM_NAMES[hand],service.bowl_stock,service.plate_stock,portions,lost]
-		if hand=="crate":
-			status.text = "面料箱 %d 份　·　面料碗 %d 份　·　盘叠 %d　·　已用面团 %d　·　报废 %d" % [actor.stock,service.bowl_stock,service.plate_stock,portions,lost]
+		if hand in SUPPLY_ITEMS:
+			status.text = "%s ×%d　·　面料碗 %d 份　·　盘叠 %d　·　已用面团 %d　·　报废 %d" % [ITEM_NAMES[hand],actor.stock,service.bowl_stock,service.plate_stock,portions,lost]
 	var action := ""
 	match _tag():
 		"guest": action = "E 与客人交谈"
@@ -1075,24 +1166,26 @@ func _update_hud() -> void:
 			if service:
 				action = "E 翻到 TUTUP · 停止接新客" if service.open else "E 翻到 BUKA · 开门迎客"
 		"bowl":
-			if hand=="crate":
-				action = "E 倒入面料（%d 份）" % actor.stock
+			if hand in ["crate","premade"]:
+				action = "E 倒入%s（%d 份）" % ["成品面团" if hand=="premade" else "面料",actor.stock]
 			elif hand=="":
 				if not service:
 					action = "E 取面料"
 				elif service.bowl_stock>0:
-					action = "E 取面料 · 碗里 %d 份" % service.bowl_stock
+					action = "E 取成品面团 · 碗里 %d 份成品" % service.premade_stock if service.premade_stock else "E 取面料 · 碗里 %d 份" % service.bowl_stock
 				else:
 					action = "面料碗空了 · 去后角电脑订货"
 		"counter": action = "E 放下" if hand!="" else ""
-		"ground": action = "E 放下面料箱" if hand=="crate" else ""
+		"ground": action = "E 放下" + ITEM_NAMES[hand] if hand in SUPPLY_ITEMS else ""
 		"dough":
 			if prep_ball:
 				action = "揉面 %d / %d" % [prep_ball.folds,PrepDough.FOLDS] if prep_ball.folds<PrepDough.FOLDS else "甩饼"
 				if hand=="":
 					action += "　·　Q 拿起"
 		"stack":
-			if hand=="dirty":
+			if hand=="plates":
+				action = "E 把 %d 个新盘子放进盘叠" % actor.stock
+			elif hand=="dirty":
 				action = "脏盘子不能放回盘叠 · 去水槽洗"
 			elif hand=="plate":
 				action = "E 还盘"
@@ -1125,8 +1218,8 @@ func _update_hud() -> void:
 			var item: String = target.get_meta("item")
 			if target.get_meta("eating",false):
 				action = "用餐中"
-			elif hand=="" and item=="crate":
-				action = "E 搬起面料箱（%d 份）" % int(target.get_meta("stock"))
+			elif hand=="" and item in SUPPLY_ITEMS:
+				action = "E 搬起%s ×%d" % [ITEM_NAMES[item],int(target.get_meta("stock"))]
 			elif hand=="":
 				action = "E 拿起" + ITEM_NAMES[item]
 			elif (hand=="cooked" and item=="plate") or (hand=="plate" and item=="cooked"):
@@ -1196,7 +1289,8 @@ func _show_summary() -> void:
 		summary_title.text = "第 %d 天收档" % s.day
 		var lines := PackedStringArray()
 		lines.append("服务客人 %d 位　·　流失 %d 位　·　营业额 RM %.2f" % [s.served,s.get("walked_out",0),s.revenue/100.0])
-		lines.append("采购支出 RM %.2f　·　当日净额 RM %.2f" % [s.spend/100.0,(s.revenue-s.spend)/100.0])
+		var wages: int = s.get("wages",0)
+		lines.append("采购 RM %.2f　·　工资 RM %.2f　·　当日净额 RM %.2f" % [s.spend/100.0,wages/100.0,(s.revenue-s.spend-wages)/100.0])
 		lines.append("钱箱 RM %.2f" % (s.wallet/100.0))
 		lines.append("")
 		lines.append("面料：碗里 %d 份　·　箱内 %d 份　·　在途 %d 箱" % [s.bowl,s.crate_portions,s.transit])
@@ -1249,7 +1343,7 @@ func capture_state(live := false) -> Dictionary:
 		"next_id":next_dish_id,"portions":portions,"lost":lost,"delivered":delivered,"dishes":dishes,
 		"grill":grill,
 		"sink":dishwash.capture(),
-		"service":service.capture() if service else {}}
+		"service":service.capture(live) if service else {}}
 
 func apply_shared(state: Dictionary, animate_dt := 0.0) -> void:
 	art.daylight.set_minutes(state.clock)
@@ -1333,7 +1427,7 @@ func _stash_station(w) -> void:
 			if Vector2(d.global_position.x-spot.x,d.global_position.z-spot.z).length()<0.5:
 				clear = false
 		if clear:
-			var body := spawn_dish(spot+Vector3.UP*ITEM_LIFT.get(w.hand,0.045),w.hand,next_dish_id,w.dough_folds,w.stock)
+			var body := spawn_dish(spot+Vector3.UP*_item_lift(w.hand),w.hand,next_dish_id,w.dough_folds,w.stock)
 			body.set_meta("served",w.carried_served)
 			next_dish_id += 1
 			announce("%d 号工位手上的%s已放回工作台。" % [w.station,ITEM_NAMES[w.hand]])

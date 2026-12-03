@@ -182,6 +182,7 @@ func build(stall: Node3D) -> Dictionary:
 		Interior.mount(prep,band.instantiate(),Vector3(x,0.565,-0.35))
 	var rack: Node3D = stations.plate
 	var stack := surface(rack,Vector3(0.45,0.546,-0.24),Vector3(0.47,0.092,0.47),"stack")
+	stations["stack"] = stack
 	stack.add_to_group("counter_props")
 	for n in range(5):
 		plate(rack).position = Vector3(0.45,0.50+0.013*n,-0.24)
@@ -193,17 +194,37 @@ func build(stall: Node3D) -> Dictionary:
 		table.set_meta("locked", spec.locked)
 		var plaque_mat := material("5b615d") if spec.locked else forest
 		var number_plate := box(table, Vector3(0, 0.464, 0.0), Vector3(0.18, 0.135, 0.030), plaque_mat)
+		number_plate.name = "NumberPlate"
 		for side in [-1, 1]:
 			var digits := sign_text(number_plate, Vector3(0, 0, side * 0.018), "%02d" % number, 0.00145, Color("cfd4cf") if spec.locked else Color("fff1d6"))
 			digits.rotation.y = PI if side < 0 else 0.0
 		if number <= 6:
 			Interior.dining(table, number, Layout.TABLE_SIZE)
 			continue
-		street.dress_exterior_table(table, number, spec.locked)
+		if spec.locked:
+			for locked in [true, false]:
+				var furnishings := Node3D.new()
+				furnishings.name = "LockedFurnishings" if locked else "OpenFurnishings"
+				table.add_child(furnishings)
+				street.dress_exterior_table(furnishings, number, locked)
+				furnishings.visible = locked
+		else:
+			street.dress_exterior_table(table, number, false)
 		if spec.zone == "five_foot":
 			Interior.apply_finishes(table)
 			Interior.table_service(table,number,0.75*1.05-Layout.TABLE_SIZE.y/2)
 	return stations
+
+func show_expansion_table(table: Node3D, unlocked: bool) -> void:
+	if table.get_meta("locked") == not unlocked:
+		return
+	table.set_meta("locked", not unlocked)
+	table.get_node("LockedFurnishings").visible = not unlocked
+	table.get_node("OpenFurnishings").visible = unlocked
+	var plaque: MeshInstance3D = table.get_node("NumberPlate")
+	plaque.material_override = material("31564b" if unlocked else "5b615d")
+	for digit in plaque.get_children():
+		digit.modulate = Color("fff1d6" if unlocked else "cfd4cf")
 
 func _corner_shophouse(stall: Node3D, paint: Material, masonry: Material, _cream: Material, metal: Material, dark: Material, _steel: Material, _red: Material) -> void:
 	# Interior floor (+8mm above exterior paving to prevent z-fighting with five-foot way).

@@ -60,6 +60,8 @@ func run():
 		await corner_layout_checks()
 	elif "--griddle" in OS.get_cmdline_user_args():
 		await griddle_and_ticket_checks()
+	elif "--computer" in OS.get_cmdline_user_args():
+		await computer_checks()
 	else:
 		await full_days()
 	finish()
@@ -255,7 +257,8 @@ func resume_from(name: String):
 	var tolerance := 1.2 if crash else 0.002
 	label_check("clock", near(shop.art.daylight.minutes,expected.clock,tolerance), "%s vs %s" % [shop.art.daylight.minutes,expected.clock])
 	check(s.wallet_sen == e_service.wallet and s.revenue_sen == e_service.revenue and s.spend_sen == e_service.spend,"cash box, takings and spend restored (RM %.2f)" % (s.wallet_sen/100.0))
-	check(s.bowl_stock == e_service.bowl and s.delivery.in_transit() == expected.service.delivery.pending + expected.service.delivery.load - expected.service.delivery.unloaded,"bowl stock and goods in transit restored")
+	var transit: Dictionary = e_service.delivery
+	check(s.bowl_stock == e_service.bowl and s.delivery.in_transit() == transit.pending_packages.size() + transit.cargo.size() - transit.unloaded,"bowl stock and goods in transit restored")
 	check(s.plate_stock == int(e_service.get("plates", s.PLATE_COUNT)),"plate stack count restored (%d)" % s.plate_stock)
 	check(s.day == e_service.day and s.opened_today == e_service.opened and s.spawned == e_service.spawned,"day, sign history and arrivals restored")
 	check(shop.local_worker.hand == expected.workers[0].hand and shop.local_worker.stock == expected.workers[0].stock,"hand restored (%s)" % expected.workers[0].hand)
@@ -415,6 +418,177 @@ func finish_day_two():
 	check(s.summary.day == 2 and s.wallet_sen == s.summary.wallet,"day 2 count")
 	print("day 2: served %d · takings RM %.2f · spend RM %.2f · box RM %.2f" % [s.summary.served,s.summary.revenue/100.0,s.summary.spend/100.0,s.summary.wallet/100.0])
 
+func mouse_click(button: Button) -> void:
+	var at := button.get_global_rect().get_center()
+	var motion := InputEventMouseMotion.new()
+	motion.position = at
+	root.push_input(motion,true)
+	for down in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.position = at
+		event.global_position = at
+		event.pressed = down
+		root.push_input(event,true)
+	await bot.frames(2)
+
+func computer_checks():
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	var s = shop.service
+	check(await bot.open_computer(),"E at the kitchen computer opens the desktop")
+	var app = shop.computer_os
+	var before_clock: float = shop.art.daylight.minutes
+	var before: Vector3 = shop.player.position
+	var movement := InputEventKey.new()
+	movement.physical_keycode = KEY_W
+	movement.pressed = true
+	Input.parse_input_event(movement)
+	await bot.frames(65)
+	movement.pressed = false
+	Input.parse_input_event(movement)
+	check(shop.art.daylight.minutes > before_clock and shop.player.position.distance_to(before) < 0.02,"the shift advances while the computer user stays put")
+	await mouse_click(app.app_buttons.staff)
+	check(app.screen == "staff" and app.hire_buttons.cashier.disabled,"desktop icons respond to the mouse and day one staff is locked")
+	await mouse_click(app.close_button)
+	check(not app.visible and s.computer_owner == 0,"close button releases the terminal")
+	s._close_day()
+	shop._summary_continue()
+	s.wallet_sen = 5000
+	s.opening_wallet_sen = s.wallet_sen
+	check(await bot.open_computer(),"the terminal can reopen on day two")
+	await bot.click(app.app_buttons.staff)
+	await bot.click(app.hire_buttons.cashier)
+	await bot.click(app.hire_buttons.dishwasher)
+	check(s.staff.hired.size() == 2 and s.wallet_sen == 5000,"both hires take effect and wages are deferred")
+	await bot.click(app.desktop)
+	await bot.click(app.app_buttons.shop)
+	for i in range(s.MAX_PLATE_COUNT-s.PLATE_COUNT+1):
+		app.add_buttons.plates.pressed.emit()
+	check(s.cart.get("plates") == s.MAX_PLATE_COUNT-s.PLATE_COUNT and app.add_buttons.plates.disabled,"plate quantity is capped by available capacity")
+	for i in range(s.MAX_PLATE_COUNT-s.PLATE_COUNT):
+		app.remove_buttons.plates.pressed.emit()
+	await bot.click(app.add_buttons.crate)
+	await bot.click(app.add_buttons.premade)
+	await bot.click(app.add_buttons.plates)
+	await bot.click(app.add_buttons.plates)
+	await bot.click(app.remove_buttons.plates)
+	check(s.cart == {"crate":1,"premade":1,"plates":1},"quantity controls update the shared cart")
+	var revision: int = s.cart_revision
+	var price: int = s.CRATE_PRICE_SEN + s.PREMADE_CRATE_PRICE_SEN + s.EXTRA_PLATE_PRICE_SEN
+	await mouse_click(app.checkout)
+	check(s.cart.is_empty() and s.wallet_sen == 5000-price and s.delivery.in_transit() == 3,"mouse checkout charges the entire mixed cart once")
+	check(app.transit.text.contains("#001") and s.delivery.transit_orders()[0].eta > 0,"purchasing lists the in-transit order and ETA")
+	await bot.click(app.add_buttons.crate)
+	shop.run_computer_action(1,shop.computer_session,"checkout","",revision)
+	check(s.cart == {"crate":1} and s.wallet_sen == 5000-price and s.delivery.in_transit() == 3,"replaying checkout cannot charge an updated cart")
+	shop.save_business()
+	shop.queue_free()
+	await process_frame
+	await process_frame
+	await load_shop()
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	s = shop.service
+	app = shop.computer_os
+	check(s.cart == {"crate":1} and s.delivery.in_transit() == 3 and s.wallet_sen == 5000-price,"relaunch restores the cart, typed in-transit order and cash")
+	check(s.staff.hired.size() == 2 and s.staff.cashier.visible and s.staff.dishwasher.visible,"relaunch restores both employees")
+	check(s.computer_owner == 0 and not app.visible,"relaunch starts with an available terminal")
+	await bot.frames(1600)
+	check(s.wallet_sen == 5000-price and s.delivery.in_transit() == 0,"abang delivers all three packages without charging again")
+	for sku in ["crate","premade","plates"]:
+		var boxes: Array = bot.dishes(sku)
+		check(boxes.size() == 1 and boxes[0].global_position.z < -3.2,"%s package arrived outside the back door" % sku)
+		if sku == "crate" or boxes.is_empty():
+			continue
+		var box: Node3D = boxes[0]
+		await bot.stand(box.global_position * Vector3(1,0,1) + Vector3(0,0.87,-0.95),box.global_position)
+		await bot.press()
+		check(shop.hand == sku,"picked up the %s package" % sku)
+		if sku == "plates":
+			await bot.stand(Vector3(-2.55,0.87,-1.45),bot.STACK)
+			await bot.press()
+			check(s.plate_capacity == s.PLATE_COUNT+1 and s.plate_stock == s.plate_capacity and s.ordered_plates == 0,"restocking plates increases capacity and stock")
+		else:
+			await bot.stand(Vector3(2.65,0.87,1.25),bot.BOWL)
+			await bot.press()
+			await bot.press()
+			check(shop.hand == "mix" and shop.local_worker.dough_folds == shop.PrepDough.FOLDS and s.premade_stock == s.CRATE_PORTIONS-1,"portion taken from premade shipment skips kneading")
+			await bot.stand(Vector3(1.85,0.87,-1.55),Vector3(2.1,1.0,-0.13))
+			await bot.press()
+			check(shop.hand == "","premade portion can be placed on the worktop")
+
+	check(await bot.open_computer(),"opened expansion with no items held")
+	await bot.click(app.app_buttons.expansion)
+	var before_awning: int = s.wallet_sen
+	check(s.table_locked(9) and s.table_locked(10) and s.table_locked(11),"09–11 are initially locked")
+	await bot.click(app.buy_awning)
+	await bot.click(app.buy_awning)
+	check(s.awning_open and s.wallet_sen == before_awning-s.AWNING_PRICE_SEN,"the awning unlocks with a single charge")
+	await bot.press(KEY_ESCAPE)
+	check(not app.visible and s.computer_owner == 0,"Esc releases the terminal")
+	for number in range(1,9):
+		var seated = s._make_guest(number)
+		seated.table = number
+		seated.stage = Stage.GREETING
+	for number in [9,10,11]:
+		var diner = s._make_guest(number)
+		diner.entry = "side"
+		diner.stage = Stage.QUEUE
+		diner.position = Vector3(5.45,0,5.65)
+		await bot.frames(2)
+		check(diner.table == number and not diner.path.is_empty() and not shop.tables[number].get_meta("locked"),"new diners can use expansion table %02d" % number)
+	for guest in s.guests:
+		guest.queue_free()
+	s.guests.clear()
+
+	var dirty: StaticBody3D = shop.spawn_dish(Layout.TABLES[9].pos+Vector3.UP*0.45,"dirty",shop.next_dish_id)
+	var dirty_id: int = shop.next_dish_id
+	shop.next_dish_id += 1
+	var plate_before: int = s.plate_stock
+	s.plate_stock -= 1
+	var payer = s._make_guest(99)
+	payer.table = 9
+	payer.number = 99
+	payer.stage = Stage.PAYMENT
+	payer.position = s.TILL_SPOT
+	var before_takings: int = s.wallet_sen
+	await bot.frames(3)
+	check(s.paid_today == 1 and s.wallet_sen == before_takings+s.PRICE_SEN,"cashier collected from BAYAR without a player")
+	await bot.frames(2600)
+	check(not is_instance_valid(dirty) and shop.find_dish(dirty_id) == null and s.plate_stock == plate_before and not shop.dishwash.has_plate,"dishwasher cleared expansion table, washed the plate and returned it")
+	check(await bot.open_computer(),"terminal available after NPC service")
+	await bot.click(app.app_buttons.staff)
+	await bot.click(app.hire_buttons.cashier)
+	check(not s.staff.hired.has("cashier") and not s.staff.cashier.visible,"cashier can be dismissed mid-shift")
+	await bot.press(KEY_ESCAPE)
+	var due: int = s.STAFF_WAGES.cashier + s.STAFF_WAGES.dishwasher
+	var before_wages: int = s.wallet_sen
+	s.opened_today = true
+	await bot.frames(3)
+	check(s.closed and s.wallet_sen == before_wages-due and s.summary.wages == due and shop.summary_text.text.contains("工资"),"closing pays both earned wages and reports the deduction")
+	shop._summary_continue()
+	check(await bot.open_computer(),"shop computer is available on day three")
+	await bot.click(app.app_buttons.ledger)
+	check(app.ledger_rows.size() == 3 and app.ledger_rows[1].wages == due and app.ledger_rows[1].wallet == before_wages-due,"ledger shows the current day plus prior cash, wages and takings")
+	check(app.ledger_rows[0].opening == before_wages-due and s.wages_due() == s.STAFF_WAGES.dishwasher,"opening balance rolls forward with only the remaining employee")
+	await bot.press(KEY_ESCAPE)
+	shop.save_business()
+	shop.queue_free()
+	await process_frame
+	await process_frame
+	await load_shop()
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	s = shop.service
+	check(s.awning_open and not s.table_locked(11) and s.plate_capacity == s.PLATE_COUNT+1 and s.ledger.size() == 2,"unlocked tables, upgraded capacity and ledger survive relaunch")
+	var legacy: Dictionary = shop.capture_state()
+	legacy.service.erase("computer")
+	legacy.service.delivery = {"state":s.delivery.State.UNLOAD,"t":0.7,"pending":1,"load":2,"unloaded":1,"spot":s.delivery.DROP_SPOTS[0]}
+	shop.restore_state(legacy)
+	check(s.cart.is_empty() and s.staff.hired.is_empty() and s.plate_capacity == s.PLATE_COUNT and not s.awning_open,"a version 2 save without terminal data gets the defaults")
+	check(s.delivery.in_transit() == 2 and s.delivery.transit_orders()[0].items.crate == 2,"a partially unloaded legacy shipment restores as dough-mix cargo")
+
 func limits():
 	shop.start.pressed.emit()
 	await bot.frames(3)
@@ -426,14 +600,19 @@ func limits():
 	await bot.frames(100)
 	await bot.press()
 	check(not s.open,"after the pause the sign flips again")
-	await bot.stand(Vector3(-3.9,0.87,-1.75),s.computer.global_position)
-	for i in range(3):
-		await bot.press()
+	check(await bot.order_crate(),"first crate ordered from desktop")
+	check(await bot.order_crate(),"second crate ordered from desktop")
+	check(await bot.open_computer(),"reopened desktop for the unaffordable checkout")
+	var app = shop.computer_os
+	await bot.click(app.app_buttons.shop)
+	await bot.click(app.add_buttons.crate)
+	await bot.click(app.checkout)
 	check(s.delivery.in_transit() == 2 and s.wallet_sen == s.START_WALLET_SEN - 2*s.CRATE_PRICE_SEN,"third crate refused when the box is short (RM %.2f left)" % (s.wallet_sen/100.0))
-	check(shop.notice.contains("不够"),"player told why")
+	check(app.status.text.contains("不够"),"player told why while the desktop is open")
+	await bot.press(KEY_ESCAPE)
 	check(not s.out_of_business(),"crates in transit keep the shop alive")
 	# Everything sold out, nothing owed, too little cash: the shop closes for good.
-	s.delivery.pending = 0
+	s.delivery.pending.clear()
 	s.delivery.state = s.delivery.State.IDLE
 	s.wallet_sen = 300
 	await bot.frames(3)
@@ -739,8 +918,7 @@ func corner_layout_checks():
 	var car_after: Vector3 = shop.art.street.props._moving_cars[0].node.position
 	check(car_before.distance_to(car_after) > 0.5, "street traffic animates smoothly along road corridors")
 	# 3. Crates arrive outside the back door in the service lane and can be carried into the bowl.
-	await bot.stand(Vector3(-3.9,0.87,-1.75),s.computer.global_position)
-	await bot.press()
+	await bot.order_crate()
 	var delivered: bool = await bot.run_until(func(): return not bot.dishes("crate").is_empty(),3000)
 	check(delivered,"crate ordered and delivered")
 	if delivered:

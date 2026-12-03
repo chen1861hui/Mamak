@@ -21,8 +21,8 @@ var service
 var art
 var state := State.IDLE
 var t := 0.0
-var pending := 0
-var load := 0
+var pending: Array = []
+var cargo: Array = []
 var unloaded := 0
 var spot := DROP_SPOTS[0]
 var truck := Node3D.new()
@@ -67,21 +67,31 @@ func build(owner_service, shop_art) -> void:
 	abang_crate.position = Vector3(0,0.97,0.37)
 	_pose()
 
-func order(crates: int) -> void:
-	pending += crates
+func order(packages: Array) -> void:
+	pending.append_array(packages)
 	if state == State.IDLE:
 		state = State.LEAD
 		t = 0.0
 
 func in_transit() -> int:
-	return pending + load - unloaded
+	return pending.size() + cargo.size() - unloaded
 
 func eta() -> int:
+	return _package_eta(0) if in_transit() > 0 else 0
+
+func _package_eta(index: int) -> int:
+	var aboard := cargo.size() - unloaded
+	var next_run := DRIVE_TIME + LEAD_TIME + DRIVE_TIME + DROP_AT
 	match state:
-		State.LEAD: return ceili(LEAD_TIME - t + DRIVE_TIME + DROP_AT)
-		State.DRIVE_IN: return ceili(DRIVE_TIME - t + DROP_AT)
-		State.UNLOAD: return ceili(maxf(0.0, unloaded*CRATE_CYCLE + DROP_AT - t))
-		State.DRIVE_OUT: return ceili(DRIVE_TIME - t + LEAD_TIME + DRIVE_TIME + DROP_AT)
+		State.LEAD:
+			return ceili(LEAD_TIME - t + DRIVE_TIME + DROP_AT + index * CRATE_CYCLE)
+		State.DRIVE_IN, State.UNLOAD:
+			var before_unload := DRIVE_TIME - t if state == State.DRIVE_IN else -t
+			if index < aboard:
+				return ceili(before_unload + (unloaded + index) * CRATE_CYCLE + DROP_AT)
+			return ceili(before_unload + cargo.size() * CRATE_CYCLE + next_run + (index - aboard) * CRATE_CYCLE)
+		State.DRIVE_OUT:
+			return ceili(next_run - t + index * CRATE_CYCLE)
 	return 0
 
 func status_text() -> String:
@@ -89,8 +99,20 @@ func status_text() -> String:
 		State.LEAD: return "abang 装车中 · 约 %d 秒到后门" % eta()
 		State.DRIVE_IN: return "abang 的货车开进后巷了"
 		State.UNLOAD: return "abang 正在后门卸货"
-		State.DRIVE_OUT: return "下一车约 %d 秒到" % eta() if pending>0 else ""
+		State.DRIVE_OUT: return "下一车约 %d 秒到" % eta() if not pending.is_empty() else ""
 	return ""
+
+func transit_orders() -> Array:
+	var orders := {}
+	var packages := cargo.slice(unloaded) + pending
+	for i in range(packages.size()):
+		var package: Dictionary = packages[i]
+		var id: int = package.order
+		if not orders.has(id):
+			orders[id] = {"id":id, "eta":_package_eta(i), "items":{}}
+		var items: Dictionary = orders[id].items
+		items[package.sku] = items.get(package.sku, 0) + package.units
+	return orders.values()
 
 func tick(dt: float) -> void:
 	if state == State.IDLE:
@@ -99,8 +121,8 @@ func tick(dt: float) -> void:
 	match state:
 		State.LEAD:
 			if t >= LEAD_TIME:
-				load = mini(pending,MAX_LOAD)
-				pending -= load
+				cargo = pending.slice(0,MAX_LOAD)
+				pending = pending.slice(cargo.size())
 				unloaded = 0
 				state = State.DRIVE_IN
 				t = 0.0
@@ -112,20 +134,20 @@ func tick(dt: float) -> void:
 				service.announce("abang 的货车到后巷了，正在后门卸货。")
 		State.UNLOAD:
 			var next_cycle := unloaded*CRATE_CYCLE
-			if unloaded < load and t - dt < next_cycle and t >= next_cycle:
+			if unloaded < cargo.size() and t - dt < next_cycle and t >= next_cycle:
 				spot = _free_spot()
-			if unloaded < load and t >= next_cycle + DROP_AT:
-				service.shop.drop_crate(spot,service.CRATE_PORTIONS)
+			if unloaded < cargo.size() and t >= next_cycle + DROP_AT:
+				service.drop_supply(spot,cargo[unloaded])
 				unloaded += 1
-			if t >= load*CRATE_CYCLE:
+			if t >= cargo.size()*CRATE_CYCLE:
 				state = State.DRIVE_OUT
+				cargo.clear()
+				unloaded = 0
 				t = 0.0
-				service.announce("货已卸在后门外。走后门搬进面料箱，倒进面料碗。")
+				service.announce("货已卸在后门外。面团搬到面料碗，新盘子搬到盘叠。")
 		State.DRIVE_OUT:
 			if t >= DRIVE_TIME:
-				load = 0
-				unloaded = 0
-				state = State.LEAD if pending > 0 else State.IDLE
+				state = State.IDLE if pending.is_empty() else State.LEAD
 				t = 0.0
 	_pose()
 
@@ -150,13 +172,13 @@ func _pose() -> void:
 	truck.position = Vector3(x,0,LANE_Z)
 	if state != State.UNLOAD:
 		for crate in bed_crates:
-			crate.visible = truck.visible and bed_crates.find(crate) < load - unloaded
+			crate.visible = truck.visible and bed_crates.find(crate) < cargo.size() - unloaded
 		return
 	# Abang steps off beside the cargo bed, carries one crate to the apron, walks back.
-	var k := clampi(floori(t/CRATE_CYCLE),0,maxi(load-1,0))
+	var k := clampi(floori(t/CRATE_CYCLE),0,maxi(cargo.size()-1,0))
 	var phase := t - k*CRATE_CYCLE
 	var carrying := k >= unloaded and phase < DROP_AT
-	var aboard := load - unloaded - (1 if carrying else 0)
+	var aboard := cargo.size() - unloaded - (1 if carrying else 0)
 	for i in range(bed_crates.size()):
 		bed_crates[i].visible = i < aboard
 	var tail := Layout.DELIVERY_TAIL
@@ -177,13 +199,19 @@ func _pose() -> void:
 	abang_crate.visible = carrying
 
 func capture() -> Dictionary:
-	return {"state":state,"t":t,"pending":pending,"load":load,"unloaded":unloaded,"spot":spot}
+	return {"state":state,"t":t,"pending_packages":pending.duplicate(true),"cargo":cargo.duplicate(true),"unloaded":unloaded,"spot":spot}
 
 func apply(data: Dictionary) -> void:
 	state = data.state
 	t = data.t
-	pending = data.pending
-	load = data.load
+	pending = data.get("pending_packages",_legacy_packages(data.get("pending",0))).duplicate(true)
+	cargo = data.get("cargo",_legacy_packages(data.get("load",0))).duplicate(true)
 	unloaded = data.unloaded
 	spot = data.spot
 	_pose()
+
+func _legacy_packages(count: int) -> Array:
+	var packages := []
+	for i in range(count):
+		packages.append({"sku":"crate","units":1,"order":0})
+	return packages

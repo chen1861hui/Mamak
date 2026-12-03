@@ -170,6 +170,8 @@ func _peer_left(id: int) -> void:
 	var w = station_of_peer(id)
 	if w == null:
 		return
+	if shop.service:
+		shop.service.release_computer(w.station)
 	w.peer = 0
 	queued_actions = queued_actions.filter(func(r): return r.station != w.station)
 	if avatars.has(w.station):
@@ -284,7 +286,7 @@ func _avatar(station: int, view: Transform3D, item: String, folds: int, dt: floa
 		if item!="":
 			var held: Node3D = shop.item_model(person,item,folds)
 			held.name = "Held"
-			held.position = Vector3(0,0.78,0.30) if item=="crate" else Vector3(-0.19,0.95,0.22)
+			held.position = Vector3(0,0.78,0.30) if item in shop.SUPPLY_ITEMS else Vector3(-0.19,0.95,0.22)
 
 func _hide_avatars_except(shown: Array) -> void:
 	for station in avatars:
@@ -335,6 +337,8 @@ func _apply_action(request: Dictionary) -> void:
 	var worker = stations[request.station-2]
 	if worker.peer == 0 or worker.hand!=request.hand or not shop.service or shop.service.closed or shop.service.bankrupt:
 		return
+	if shop.service.computer_owner == worker.station:
+		return
 	var view: Transform3D = request.view
 	var query := PhysicsRayQueryParameters3D.create(view.origin,view.origin-view.basis.z*shop.REACH,1,[shop.player.get_rid()])
 	var picked: Dictionary = shop.get_world_3d().direct_space_state.intersect_ray(query)
@@ -351,6 +355,27 @@ func _apply_action(request: Dictionary) -> void:
 	shop._act(request.action)
 	shop.actor = shop.local_worker
 	worker.view.global_transform = pose
+
+@rpc("any_peer","call_remote","reliable")
+func computer_click(session: int, action: String, key: String, value: int) -> void:
+	if not active or not multiplayer.is_server() or not shop.service:
+		return
+	var worker = station_of_peer(multiplayer.get_remote_sender_id())
+	if worker == null or shop.service.computer_owner != worker.station or shop.service.computer_session != session:
+		return
+	var message: String = shop.run_computer_action(worker.station, session, action, key, value)
+	if action != "close":
+		computer_notice.rpc_id(worker.peer,session,message)
+
+@rpc("authority","call_remote","reliable")
+func computer_opened(session: int) -> void:
+	if is_guest():
+		shop._show_computer(session)
+
+@rpc("authority","call_remote","reliable")
+func computer_notice(session: int, message: String) -> void:
+	if is_guest() and shop.computer_session == session and shop.computer_os.visible:
+		shop.computer_os.report(message)
 
 func tell_worker(worker, message: String) -> void:
 	if worker.peer != 0:

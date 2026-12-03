@@ -7,10 +7,15 @@ const SCRUB_TIME := 0.42
 const SINK_POS := Vector3(3.9, 0.0, -2.75)
 const BASIN_CENTER := Vector3(-0.03, 0.32, 0.03)
 const SPONGE_REST := Vector3(0.35, 0.468, 0.04)
+const PLATE_STACK_STEP := 0.013
 
 var art
 var sink_body: StaticBody3D
 var stack_plates: Array[Node3D] = []
+var stack_hit: CollisionShape3D
+var stack_shape: BoxShape3D
+var stack_base_size: Vector3
+var shown_plates := -1
 var has_plate := false
 var scrubs := 0
 var remaining := 0.0
@@ -20,9 +25,12 @@ var basin_suds: Node3D
 var basin_water: MeshInstance3D
 var sponge: Node3D
 
-func build(shop_art, plate_station: Node3D, max_plates: int) -> void:
+func build(shop_art, plate_station: Node3D, stack: StaticBody3D, max_plates: int) -> void:
 	art = shop_art
 	_build_sink()
+	stack_hit = stack.get_child(0) as CollisionShape3D
+	stack_shape = stack_hit.shape as BoxShape3D
+	stack_base_size = stack_shape.size
 	_bind_stack(plate_station, max_plates)
 	_pose()
 
@@ -97,12 +105,18 @@ func _bind_stack(plate_station: Node3D, max_plates: int) -> void:
 	while stack_plates.size() < max_plates:
 		var idx := stack_plates.size()
 		var p: Node3D = art.plate(plate_station)
-		p.position = Vector3(0.45, 0.50 + 0.013 * idx, -0.24)
+		p.position = Vector3(0.45, 0.50 + PLATE_STACK_STEP * idx, -0.24)
 		stack_plates.append(p)
 
 func show_stack(count: int) -> void:
+	if shown_plates == count:
+		return
+	shown_plates = count
 	for i in range(stack_plates.size()):
 		stack_plates[i].visible = i < count
+	var extra_height := maxf(0.0, PLATE_STACK_STEP * maxi(0, count - 1) + 0.027 - stack_base_size.y)
+	stack_shape.size = stack_base_size + Vector3.UP * extra_height
+	stack_hit.position.y = extra_height * 0.5
 
 func dirty_plate(parent: Node3D) -> Node3D:
 	var holder := Node3D.new()
