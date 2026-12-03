@@ -16,6 +16,7 @@ var environment := Environment.new()
 var sky_material := ProceduralSkyMaterial.new()
 var hdri_sky_material: ShaderMaterial
 var tubes: Array[OmniLight3D] = []
+var interior_probe: ReflectionProbe
 var tube_glass := StandardMaterial3D.new()
 var window_glass := StandardMaterial3D.new()
 var listeners: Array[Callable] = []
@@ -42,19 +43,23 @@ func _ready() -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
-	environment.tonemap_exposure = 1.0
+	environment.tonemap_exposure = 0.92
+	environment.tonemap_agx_white = 16.0
+	environment.tonemap_agx_contrast = 1.32
 
 	if RenderingServer.get_current_rendering_method() == "forward_plus":
 		environment.ssao_enabled = true
-		environment.ssao_radius = 0.56
-		environment.ssao_intensity = 1.65
-		environment.ssao_power = 1.45
+		environment.ssao_radius = 0.66
+		environment.ssao_intensity = 1.95
+		environment.ssao_power = 1.50
+		environment.ssao_light_affect = 0.20
+		environment.ssao_ao_channel_affect = 0.18
 		environment.ssil_enabled = true
-		environment.ssil_radius = 2.4
-		environment.ssil_intensity = 0.40
+		environment.ssil_radius = 1.9
+		environment.ssil_intensity = 0.22
 		environment.glow_enabled = true
-		environment.glow_strength = 0.85
-		environment.glow_hdr_threshold = 1.18
+		environment.glow_strength = 0.74
+		environment.glow_hdr_threshold = 1.32
 		environment.fog_enabled = true
 		environment.fog_mode = Environment.FOG_MODE_DEPTH
 		environment.fog_depth_begin = 26.0
@@ -118,22 +123,28 @@ func set_minutes(value: float) -> void:
 		sky_material.ground_horizon_color = sky_material.sky_horizon_color
 
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if night_mix < 0.7 else Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_sky_contribution = lerpf(0.86, 0.45, night_mix)
+	environment.ambient_light_sky_contribution = lerpf(0.82, 0.42, night_mix)
 	environment.ambient_light_color = Color("2a3752").lerp(Color("8ea6c4"), 1.0 - night_mix).lerp(Color("dce6ee"), afternoon_mix)
-	environment.ambient_light_energy = lerpf(0.28, 0.46, afternoon_mix) * lerpf(1.0, 0.85, night_mix)
-	environment.tonemap_exposure = lerpf(1.00, 1.06, night_mix)
-	environment.glow_intensity = lerpf(0.24, 0.46, night_mix)
-	environment.glow_bloom = lerpf(0.08, 0.16, night_mix)
+	environment.ambient_light_energy = lerpf(0.26, 0.35, afternoon_mix) * lerpf(1.0, 0.85, night_mix)
+	environment.tonemap_exposure = lerpf(0.92, 1.00, night_mix)
+	environment.glow_intensity = lerpf(0.20, 0.40, night_mix)
+	environment.glow_bloom = lerpf(0.05, 0.12, night_mix)
 	environment.fog_density = lerpf(0.52, 0.68, night_mix)
 	environment.fog_light_color = Color("141e32").lerp(Color("7f9ab8"), 1.0 - night_mix).lerp(Color("c6d4e2"), afternoon_mix)
 	environment.fog_light_energy = lerpf(0.65, 1.05, 1.0 - night_mix * 0.45)
 
+	# Keep the roofed shop interior shielded from unoccluded sky ambient & bright sky reflections.
+	if interior_probe != null:
+		interior_probe.ambient_color = Color("768392").lerp(Color("b8bdbd"), 1.0 - night_mix).lerp(Color("cec7b6"), afternoon_mix)
+		interior_probe.ambient_color_energy = lerpf(0.24, 0.34, afternoon_mix) * lerpf(1.0, 0.88, night_mix)
+		interior_probe.intensity = lerpf(0.82, 0.72, night_mix)
+
 	# Interior cool-clean fluorescent tubes stay bright & crisp at dusk/night so roti crust and paper order tickets read clearly
-	tube_glass.emission_energy_multiplier = 0.25 + 1.85 * practical
+	tube_glass.emission_energy_multiplier = 0.25 + 1.45 * practical
 	window_glass.emission_energy_multiplier = 0.04 + 0.52 * practical
 	for tube in tubes:
 		tube.light_color = Color("fff6e8").lerp(Color("f5f9ff"), 0.45 * practical)
-		tube.light_energy = 0.45 + 1.95 * practical
+		tube.light_energy = 0.42 + 1.43 * practical
 
 	for cb in listeners:
 		if cb.is_valid():

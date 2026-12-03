@@ -43,10 +43,10 @@ void fragment() {
 	base *= 1.0 - stack_ring * 0.04;
 	// Rolled vertical lips and cabinet corners catch slightly crisper highlights.
 	float edge_sheen = (1.0 - abs(normalize(face).y)) * 0.04;
-	ALBEDO = base * (1.0 - macro_smudge * 0.06);
+	ALBEDO = base * vec3(0.88, 0.89, 0.90) * (1.0 - macro_smudge * 0.08);
 	METALLIC = metallicity;
 	ROUGHNESS = clamp(rough - halo * 0.075 - edge_sheen, 0.14, 0.66);
 	// Keep cylindrical silhouettes smooth while the brushed relief crosses them.
 	NORMAL = relief_normal(NORMAL,normalize(mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX)*u),
-		normalize(mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX)*v),detail.rg,0.30);
+		normalize(mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX)*v),detail.rg,0.38);
 }

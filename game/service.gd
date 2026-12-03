@@ -102,7 +102,7 @@ func build(owner_shop, shop_art, grill: Node3D) -> void:
 	ticket = art.surface(grill,Vector3(0.83,0.77,-0.46),Vector3(0.28,0.26,0.040),"ticket")
 	art.box(ticket,Vector3(0,-0.22,-0.03),Vector3(0.030,0.25,0.025),steel)
 	art.box(ticket,Vector3(0,-0.04,-0.02),Vector3(0.28,0.35,0.025),green)
-	art.box(ticket,Vector3.ZERO,Vector3(0.25,0.24,0.015),art.material("f5ead1")).name = "Paper"
+	art.box(ticket,Vector3.ZERO,Vector3(0.25,0.24,0.015),art.material("e6dcc2")).name = "Paper"
 	var clamp_bar = art.disc(ticket,Vector3(0,0.112,0.013),0.012,0.143,steel)
 	clamp_bar.rotation.z = PI/2
 	for x in [-0.055,0.055]:

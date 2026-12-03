@@ -43,8 +43,8 @@ const SCANS := [
 	[preload("res://art/finishes/terrazzo_color.jpg"), preload("res://art/finishes/terrazzo_nr.webp"), 2.0, 0.60],
 	[preload("res://art/finishes/mosaic_color.jpg"), preload("res://art/finishes/mosaic_nr.webp"), 2.0, 0.60],
 	[preload("res://art/finishes/glaze_color.jpg"), preload("res://art/finishes/glaze_nr.webp"), 0.87, 0.46],
-	[preload("res://art/finishes/plaster_color.jpg"), preload("res://art/finishes/plaster_nr.webp"), 2.0, 0.46],
-	[preload("res://art/finishes/plaster_color.jpg"), preload("res://art/finishes/plaster_nr.webp"), 2.0, 0.21],
+	[preload("res://art/finishes/plaster_color.jpg"), preload("res://art/finishes/plaster_nr.webp"), 2.0, 0.56],
+	[preload("res://art/finishes/plaster_color.jpg"), preload("res://art/finishes/plaster_nr.webp"), 2.0, 0.28],
 ]
 
 static func finish(kind: Finish) -> ShaderMaterial:
@@ -83,13 +83,13 @@ static func station_metals(art) -> void:
 	var steel_nr := preload("res://art/finishes/steel_nr.webp")
 	var plaster_nr := preload("res://art/finishes/plaster_nr.webp")
 	for spec in [
-		["a2aaa7", 0.45, 0.36, Color("e1e5e3"), 0.22, 0.80, 1.55],
-		["a6b0ad", 0.52, 0.32, Color("e1e5e3"), 0.22, 0.78, 1.55],
-		["6d7876", 0.48, 0.38, Color("949f9d"), 0.24, 0.82, 1.55],
-		["7d8b86", 0.5, 0.7, Color("b4bfbc"), 0.20, 0.72, 1.65],
-		["7d8b86", 0.50, 0.40, Color("b4bfbc"), 0.20, 0.72, 1.65],
-		["cfd8d6", 0.78, 0.18, Color("f2f6f5"), 0.10, 0.36, 2.20],
-		["c2a36a", 0.4, 0.40, Color("d8bb7c"), 0.18, 0.62, 1.90],
+		["a2aaa7", 0.45, 0.36, Color("c4cbc9"), 0.24, 0.72, 1.55],
+		["a6b0ad", 0.52, 0.32, Color("c4cbc9"), 0.24, 0.70, 1.55],
+		["6d7876", 0.48, 0.38, Color("86918f"), 0.24, 0.76, 1.55],
+		["7d8b86", 0.5, 0.7, Color("a2adaa"), 0.22, 0.66, 1.65],
+		["7d8b86", 0.50, 0.40, Color("a2adaa"), 0.22, 0.66, 1.65],
+		["cfd8d6", 0.78, 0.18, Color("dce2e0"), 0.12, 0.34, 2.20],
+		["c2a36a", 0.4, 0.40, Color("cca86e"), 0.18, 0.62, 1.90],
 	]:
 		var mat: StandardMaterial3D = art.material(spec[0], spec[1], spec[2])
 		mat.albedo_texture = steel_col
@@ -211,7 +211,7 @@ static func envelope(art, room: Node3D) -> void:
 		Vector3(14.08,0.008,11.23),finish(Finish.CEILING))
 	soffit.add_to_group("upper_storey")
 	# Stepped ceiling cornice / coving along the three solid interior walls.
-	var cornice_mat: Material = art.material("e8e2d0", 0.0, 0.78)
+	var cornice_mat: Material = art.material("bfb8a6", 0.0, 0.78)
 	for spec in [
 		[Vector3(0.0, Layout.CEILING_Y - 0.036, -3.025), Vector3(11.76, 0.058, 0.046)],
 		[Vector3(-5.865, Layout.CEILING_Y - 0.036, 1.68), Vector3(0.046, 0.058, 9.56)],
@@ -239,7 +239,7 @@ static func wall_finishes(art, room: Node3D, frame: Material) -> void:
 	for cx in [-5.855, 5.855]:
 		art.box(room, Vector3(cx, 0.74, -3.015), Vector3(0.028, 1.46, 0.028), POLISHED_STEEL)
 	# Surface-mounted PVC electrical conduit runs and junction boxes on plaster walls.
-	var pvc: Material = art.material("dedad0", 0.0, 0.52)
+	var pvc: Material = art.material("b6b1a6", 0.0, 0.52)
 	art.box(room, Vector3(0.81, 2.52, -3.030), Vector3(0.016, 1.52, 0.016), pvc)
 	art.box(room, Vector3(0.55, 2.68, -3.030), Vector3(0.54, 0.016, 0.016), pvc)
 	art.box(room, Vector3(0.81, 2.68, -3.024), Vector3(0.054, 0.054, 0.024), pvc)
@@ -272,7 +272,7 @@ static func wall_finishes(art, room: Node3D, frame: Material) -> void:
 		fan.add_to_group("upper_storey")
 
 static func batten(art, parent: Node3D, pos: Vector3, housing: Material, glass: Material) -> void:
-	var enamel: Material = art.material("e8e6dd", 0.06, 0.34)
+	var enamel: Material = art.material("c2bfb6", 0.06, 0.34)
 	var body: MeshInstance3D = art.box(parent, pos, Vector3(1.20, 0.044, 0.115), enamel)
 	body.add_to_group("upper_storey")
 	# Subtle sloped reflector lip along both sides of the fluorescent trough.
@@ -291,4 +291,4 @@ static func cook_light(light: OmniLight3D) -> void:
 		light.shadow_bias = 0.023
 		light.shadow_normal_bias = 0.55
 		light.light_size = 0.105
-		light.omni_range = 5.8
+		light.omni_range = 5.5
