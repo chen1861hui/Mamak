@@ -859,6 +859,74 @@ func route_clear(waypoints: Array, label: String) -> void:
 			break
 	check(ok, label)
 
+# Audit actual opaque shell triangles on a private collision layer. Decorative
+# meshes, invisible player walls, traffic and distant skyline cannot mask holes.
+func audit_street():
+	var street = shop.art.street
+	var faces := PackedVector3Array()
+	for mesh: MeshInstance3D in street.find_children("*", "MeshInstance3D", true, false):
+		var bounds := mesh.get_aabb()
+		if mesh.get_parent().name != "StreetClosures" and not (mesh.mesh is BoxMesh and bounds.size.y >= 3.0 and maxf(bounds.size.x, bounds.size.z) >= 3.0):
+			continue
+		if mesh.get_parent().name == "DistantSkyline":
+			continue
+		faces.append_array(mesh.global_transform * mesh.mesh.get_faces())
+	var shell := StaticBody3D.new()
+	shell.collision_layer = 128
+	shell.collision_mask = 0
+	var collider := CollisionShape3D.new()
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	collider.shape = shape
+	shell.add_child(collider)
+	root.add_child(shell)
+	await physics_frame
+	var space = shop.get_world_3d().direct_space_state
+	var ray := PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.RIGHT, 128)
+	var misses := 0
+	var exposed := 0
+	var points := [Vector3(-30,0,7.5), Vector3(-30,0,-5.5), Vector3(-30,0,19),
+		Vector3(9,0,-33), Vector3(20.8,0,-33), Vector3(20,0,8.4), Vector3(10,0,19),
+		Vector3(7.85,0,13), Vector3(15,0,5.8), Vector3(8,0,8), Vector3(5,0,-6)]
+	for point: Vector3 in points:
+		for height in [1.57, 2.04]:
+			ray.from = point + Vector3.UP * height
+			for degree in 720:
+				ray.to = ray.from + Vector3.RIGHT.rotated(Vector3.UP, degree * PI / 360) * 130.0
+				if space.intersect_ray(ray).is_empty():
+					misses += 1
+			for car in street.props._moving_cars:
+				for end in [car.waypoints.front(), car.waypoints.back()]:
+					ray.to = end + Vector3.UP * 1.35
+					if space.intersect_ray(ray).is_empty():
+						if exposed < 5:
+							print("Visible reset ", ray.from, " -> ", ray.to)
+						exposed += 1
+	check(misses == 0, "360-degree occlusion at 11 viewpoints, standing and jumping (15840 rays, %d gaps)" % misses)
+	check(exposed == 0, "traffic resets hidden around both ends of every track (%d exposed)" % exposed)
+	shell.queue_free()
+
+func crossing_checks():
+	var traffic = shop.art.street.props
+	var initial: PackedFloat32Array = traffic.traffic_state()
+	for car in traffic._moving_cars:
+		var main: bool = car.corridor == "main"
+		var crossing := Vector3(Layout.MAIN_CROSS, 0, 12) if main else Vector3(15, 0, Layout.SIDE_CROSS)
+		var axis := Vector3.RIGHT if main else Vector3.BACK
+		var start: Vector3 = car.waypoints[1]
+		var dir: Vector3 = (car.waypoints[2] - start).normalized()
+		car.dist = car.seg_lengths[0] + absf((crossing - start).dot(axis)) - 5
+		traffic._pose_car(car)
+		var before: Vector3 = car.node.position
+		for i in 45:
+			traffic._tick_cars(1.0 / 60, traffic.crossings_at(crossing))
+		var stopped: Vector3 = car.node.position
+		check((stopped - before).dot(dir) < 1.0 and (crossing - stopped).dot(dir) >= 4.1, "%s traffic yields before occupied zebra in direction %s" % [car.corridor, dir])
+		for i in 180:
+			traffic._tick_cars(1.0 / 60, 0)
+		check((car.node.position - stopped).dot(dir) > 1, "%s traffic resumes when clear" % car.corridor)
+		traffic.apply_traffic(initial)
+
 func corner_layout_checks():
 	# 1. Previous-layout saves (SAVE_VERSION = 1) are rejected cleanly with a notice.
 	var old_path := ProjectSettings.globalize_path(shop.save_file)
@@ -895,14 +963,14 @@ func corner_layout_checks():
 	check(walls_valid, "invisible StaticBody3D perimeter walls exist on layer 1 with no meshes (%d walls)" % bound_walls.size())
 
 	var col := KinematicCollision3D.new()
-	for mx in [-4.0, 0.0, 5.5, 8.0]:
+	for mx in [-22.0, -4.0, 0.0, 5.5]:
 		var start := Vector3(mx, 0.9, 7.4)
 		var hit_main: bool = shop.player.test_move(Transform3D(Basis.IDENTITY, start), Vector3(0, 0, 5.0), col)
 		var stop_z := start.z + col.get_travel().z
 		check(hit_main and stop_z >= Layout.MAIN_KERB_Z - 0.10 and stop_z <= Layout.MAIN_KERB_Z + 0.10,
 			"main-street kerb wall stops player at x=%.1f (z=%.2f)" % [mx, stop_z])
-	for sz in [6.2, 3.55, 0.95, -1.5, -5.0]:
-		var start := Vector3(8.3, 0.9, sz)
+	for sz in [3.55, 0.95, -1.5, -5.0, -28.0]:
+		var start := Vector3(8.8 if sz < -8 else 8.3, 0.9, sz)
 		var hit_side: bool = shop.player.test_move(Transform3D(Basis.IDENTITY, start), Vector3(5.0, 0, 0), col)
 		var stop_x := start.x + col.get_travel().x
 		check(hit_side and stop_x >= Layout.SIDE_KERB_X - 0.10 and stop_x <= Layout.SIDE_KERB_X + 0.10,
@@ -913,7 +981,7 @@ func corner_layout_checks():
 	check(hit_corner and (diag_stop.x + diag_stop.z) <= 18.45,
 		"SE curved-kerb corner wall stops diagonal walk (%.2f, %.2f)" % [diag_stop.x, diag_stop.z])
 	for wz in [7.5, -5.0]:
-		var start := Vector3(-4.5, 0.9, wz)
+		var start := Vector3(-27, 0.9, wz)
 		var hit_west: bool = shop.player.test_move(Transform3D(Basis.IDENTITY, start), Vector3(-5.0, 0, 0), col)
 		var stop_x := start.x + col.get_travel().x
 		check(hit_west and stop_x >= Layout.PLAYER_X_MIN - 0.10 and stop_x <= Layout.PLAYER_X_MIN + 0.10,
@@ -922,16 +990,19 @@ func corner_layout_checks():
 		var start := Vector3(nx, 0.9, -5.5)
 		var hit_north: bool = shop.player.test_move(Transform3D(Basis.IDENTITY, start), Vector3(0, 0, -5.0), col)
 		var stop_z := start.z + col.get_travel().z
-		check(hit_north and stop_z >= Layout.PLAYER_Z_MIN - 0.10 and stop_z <= Layout.PLAYER_Z_MIN + 0.10,
+		check(hit_north and absf(stop_z - Layout.LANE_LIMIT) < 0.10,
 			"service-lane north wall stops player at x=%.2f (z=%.2f)" % [nx, stop_z])
 
 	# Verify multiplayer _valid_pose accepts every reachable corner and rejects middle-of-road positions.
 	var reachable_poses := [
 		Vector3(Layout.PLAYER_X_MIN, 1.61, Layout.PLAYER_Z_MAX),
-		Vector3(Layout.PLAYER_X_MIN, 1.61, Layout.PLAYER_Z_MIN),
+		Vector3(Layout.PLAYER_X_MIN, 1.61, Layout.LANE_LIMIT),
+		Vector3(9,1.61,Layout.PLAYER_Z_MIN),
+		Vector3(Layout.MAIN_CROSS,1.61,13),
+		Vector3(15,1.61,Layout.SIDE_CROSS),
 		Vector3(Layout.PLAYER_X_MAX, 1.61, Layout.PLAYER_Z_MIN),
 		Vector3(Layout.PLAYER_X_MAX, 1.61, 2.0),
-		Vector3(10.17, 1.61, 8.12),
+		Vector3(9.50, 1.61, 8.12),
 		Vector3(5.15, 1.61, -5.70),
 	]
 	var all_valid := true
@@ -943,6 +1014,19 @@ func corner_layout_checks():
 		and not shop.network._valid_pose(Transform3D(Basis.IDENTITY, Vector3(0.0, 1.61, 13.0))),
 		"multiplayer _valid_pose rejects positions in middle of roads")
 
+	route_clear([Vector3(-29.9,0.9,7.45), Vector3(0,0.9,7.45)], "walk past all main street neighbours")
+	route_clear([Vector3(7.85,0.9,7.5), Vector3(7.85,0.9,18.95), Vector3(-29.9,0.9,18.95)], "main zebra and opposite pavement")
+	route_clear([Vector3(8.3,0.9,5.8), Vector3(20.6,0.9,5.8), Vector3(20.6,0.9,-32.9)], "side zebra and opposite pavement")
+	route_clear([Vector3(-29.9,0.9,-5.4), Vector3(9.1,0.9,-5.4), Vector3(9.1,0.9,-32.9)], "extended service lane and side street")
+	for pair in [[Vector3(0,0.9,18.5), Vector3.FORWARD], [Vector3(20,0.9,-5), Vector3.LEFT],
+			[Vector3(7.85,0.9,12), Vector3.LEFT], [Vector3(14,0.9,5.8), Vector3.BACK],
+			[Vector3(9,0.9,-31), Vector3.FORWARD], [Vector3(-15,0.9,7.5), Vector3.FORWARD]]:
+		var a: Vector3 = pair[0]
+		var motion: Vector3 = pair[1] * 3
+		var blocked: bool = shop.player.test_move(Transform3D(Basis.IDENTITY,a),motion,col)
+		check(blocked and Layout.valid_street_position(a + col.get_travel()) and not Layout.valid_street_position(a + motion), "collision and network agree at %s" % a)
+	crossing_checks()
+	await audit_street()
 	# Verify moving street traffic advances smoothly during unpaused physics ticks.
 	var car_before: Vector3 = shop.art.street.props._moving_cars[0].node.position
 	await bot.frames(30)

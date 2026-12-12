@@ -116,7 +116,7 @@ func build(stall: Node3D) -> Dictionary:
 	street.integrated_mode = true
 	stall.add_child(street)
 	street.build(daylight)
-	surface(stall, Vector3(0,-0.1,1.5), Vector3(46,0.2,34), "ground")
+	surface(stall, Vector3(-5,-0.1,-7), Vector3(56,0.2,56), "ground")
 	_corner_shophouse(stall,forest,plaster,cream,tube,dark,steel,red)
 	var stations := {}
 	for spec in [["prep",-2.1],["grill",0.0],["plate",2.1]]:

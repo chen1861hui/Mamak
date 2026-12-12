@@ -132,7 +132,7 @@ func _ready() -> void:
 			tables[int(child.get_meta("table_number"))] = child
 	add_child(player)
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.29
+	capsule.radius = Layout.PLAYER_RADIUS
 	capsule.height = BODY_HEIGHT
 	var shape := CollisionShape3D.new()
 	shape.shape = capsule
@@ -649,7 +649,17 @@ func _move_player(dt: float, axis: Vector2, wants_sprint: bool) -> void:
 		vertical = JUMP_SPEED
 	jump_requested = false
 	player.velocity = Vector3(direction.x*speed,vertical,direction.z*speed)
+	var before := player.position
 	player.move_and_slide()
+	var traffic = art.street.props
+	if before.z <= Layout.MAIN_KERB_Z and player.position.z > Layout.MAIN_KERB_Z and traffic.crossing_busy(traffic.MAIN):
+		player.position.z = Layout.MAIN_KERB_Z
+	elif before.z >= Layout.MAIN_FAR and player.position.z < Layout.MAIN_FAR and traffic.crossing_busy(traffic.MAIN):
+		player.position.z = Layout.MAIN_FAR
+	if before.x <= Layout.SIDE_KERB_X and player.position.x > Layout.SIDE_KERB_X and traffic.crossing_busy(traffic.SIDE):
+		player.position.x = Layout.SIDE_KERB_X
+	elif before.x >= Layout.SIDE_FAR and player.position.x < Layout.SIDE_FAR and traffic.crossing_busy(traffic.SIDE):
+		player.position.x = Layout.SIDE_FAR
 	player.position.x = clampf(player.position.x,Layout.PLAYER_X_MIN,Layout.PLAYER_X_MAX)
 	player.position.z = clampf(player.position.z,Layout.PLAYER_Z_MIN,Layout.PLAYER_Z_MAX)
 
