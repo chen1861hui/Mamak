@@ -54,7 +54,9 @@ The player envelope runs from (-30, -33) to (20.95, 19.35) in XZ. The solid bloc
 | `bowl` | Dough bowl (child of `prep`) | `(2.65, 1.08, 0.26)` | `(0.43, 0.17, 0.43)` | `PI` | Holds poured dough portions |
 | `bottle` | Oil bottles ×2 (children of `prep`) | `(1.65/1.40, 1.16, 0.35)` | `(0.11, 0.32, 0.11)` | `PI` | Counter props |
 | `computer` | Purchase terminal | `(-3.90, 1.02, -2.74)` | `(0.66, 0.56, 0.40)` | `0` | Desk base `(-3.90, 0, -2.72)` |
-| `sink` | Dishwashing sink | `(3.90, 0.45, -2.75)` | `(0.92, 0.90, 0.58)` | `0` | Back-right kitchen wall |
+| `sink` | Stainless double sink | `(3.46, 0.45, -2.69)` | `(1.86, 0.90, 0.68)` | `0` | Centre wash basin, one plate at a time |
+| `tub` | Dirty bus tub | `(4.06, 0.91, -2.66)` | `(0.54, 0.08, 0.49)` | `0` | Six waiting plates nested in the right basin |
+| `rack` | Drying rack | `(2.85, 1.06, -2.66)` | `(0.54, 0.38, 0.46)` | `0` | Six upright slots on the left drainboard |
 | `fixture` | Drinks bar (teh tarik prop) | `(-4.48, 0.49, 0.85)` | `(0.70, 0.98, 1.85)` | `0` | Left wall counter row |
 | `fixture` | Curry display cabinet (prop) | `(-4.48, 0.49, 2.85)` | `(0.70, 0.98, 1.95)` | `0` | Left wall counter row |
 | `till` | BAYAR checkout counter | `(-4.48, 0.49, 4.75)` | `(1.30, 0.98, 0.70)` | `PI/2` | `BAYAR` faces `+X`; `RESIT`/keys face `-X` (`x = -5.35`) |

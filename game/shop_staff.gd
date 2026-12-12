@@ -10,7 +10,7 @@ const WALK_SPEED := 2.2
 # the till see "收银中" and cannot interrupt or double-charge; conversely, if a
 # player already owns an active sale, the NPC waits until the till is free.
 const CASHIER_STEP_TIME := 0.30
-const SINK_STAND := Vector3(3.9, 0, -1.88)
+const SINK_STAND := Vector3(3.46, 0, -1.88)
 const KITCHEN_AISLE := Vector3(3.9, 0, -1.25)
 const SERVICE_PASS := Vector3(3.9, 0, 1.03)
 const DINING_AISLE := Vector3(5.45, 0, 1.03)
@@ -185,7 +185,7 @@ func tick(dt: float) -> void:
 		if plate and plate.get_meta("item") == "dirty":
 			pickup_spot = plate.global_position
 			_look_at(pickup_spot)
-			if not sink.has_plate:
+			if sink.can_drop():
 				_use(plate)
 		plate_id = 0
 		path = sink_route
@@ -199,18 +199,21 @@ func tick(dt: float) -> void:
 	_pose(0.0)
 	# If someone filled the sink during the trip, leave the collected plate at
 	# its pickup spot, then finish what's already in the basin.
-	if worker.hand == "dirty" and sink.has_plate:
+	if worker.hand == "dirty" and not sink.can_drop():
 		shop.spawn_dish(pickup_spot, "dirty", shop.next_dish_id)
 		shop.next_dish_id += 1
 		worker.hand = ""
 		_pose(0.0)
-	_look_at(sink.aim_point())
 	if worker.hand == "dirty":
-		_use(sink.sink_body)
-	elif sink.is_clean():
-		_use(sink.sink_body)
+		_look_at(sink.tub_body.global_position)
+		_use(sink.tub_body)
+	elif sink.racked > 0 and (not sink.has_plate or sink.racked == sink.CAPACITY):
+		_look_at(sink.rack_body.global_position)
+		_use(sink.rack_body)
 		path = [KITCHEN_AISLE, STACK_STAND]
 	elif sink.needs_scrub() and sink.remaining <= 0.0:
+		_look_at(sink.aim_point())
+		dishwasher.reach()
 		_use(sink.sink_body, "wash")
 	elif not sink.has_plate:
 		_find_plate()

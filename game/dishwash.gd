@@ -4,13 +4,20 @@ extends Node3D
 # stack visuals. Built using stall_art helpers so visual files stay untouched.
 const SCRUBS := 3
 const SCRUB_TIME := 0.42
-const SINK_POS := Vector3(3.9, 0.0, -2.75)
-const BASIN_CENTER := Vector3(-0.03, 0.32, 0.03)
-const SPONGE_REST := Vector3(0.35, 0.468, 0.04)
+const CAPACITY := 6
+const SINK_POS := Vector3(3.46, 0.0, -2.69)
+const BASIN_CENTER := Vector3(0.0, 0.36, 0.03)
+const SPONGE_REST := Vector3(-0.22, 0.468, -0.25)
 const PLATE_STACK_STEP := 0.013
 
 var art
 var sink_body: StaticBody3D
+var tub_body: StaticBody3D
+var rack_body: StaticBody3D
+var queued := 0
+var racked := 0
+var dirty_stack: Array[Node3D] = []
+var slots: Array[Node3D] = []
 var stack_plates: Array[Node3D] = []
 var stack_hit: CollisionShape3D
 var stack_shape: BoxShape3D
@@ -44,23 +51,51 @@ func _build_sink() -> void:
 	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	water_mat.roughness = 0.18
 
-	sink_body = art.surface(self, SINK_POS + Vector3(0, 0.45, 0), Vector3(0.92, 0.90, 0.58), "sink")
-	# Frame legs and under-shelf.
-	for lx in [-0.41, 0.41]:
-		for lz in [-0.24, 0.24]:
+	sink_body = art.surface(self, SINK_POS + Vector3(0, 0.45, 0), Vector3(1.86, 0.90, 0.68), "sink")
+	tub_body = art.surface(sink_body, Vector3(0.60, 0.46, 0.03), Vector3(0.54, 0.08, 0.49), "tub")
+	rack_body = art.surface(sink_body, Vector3(-0.61, 0.61, 0.03), Vector3(0.54, 0.38, 0.46), "rack")
+	for lx in [-0.86, 0.86]:
+		for lz in [-0.28, 0.28]:
 			art.box(sink_body, Vector3(lx, -0.01, lz), Vector3(0.045, 0.88, 0.045), tube)
-	art.box(sink_body, Vector3(0, -0.25, 0), Vector3(0.84, 0.025, 0.50), steel)
-	# Sink rim around a recessed stainless basin + right-hand drainboard.
-	art.box(sink_body, Vector3(0, 0.33, 0.25), Vector3(0.92, 0.24, 0.08), steel)
-	art.box(sink_body, Vector3(0, 0.33, -0.23), Vector3(0.92, 0.24, 0.12), steel)
-	art.box(sink_body, Vector3(-0.38, 0.33, 0.02), Vector3(0.16, 0.24, 0.38), steel)
-	art.box(sink_body, Vector3(0.35, 0.33, 0.02), Vector3(0.22, 0.24, 0.38), steel)
-	art.box(sink_body, Vector3(0, 0.505, -0.275), Vector3(0.92, 0.11, 0.03), steel)
-	# Recessed basin floor, inner walls, drain strainer and soapy water.
-	art.box(sink_body, Vector3(-0.03, 0.215, 0.02), Vector3(0.56, 0.02, 0.40), basin_dark)
-	art.disc(sink_body, Vector3(-0.03, 0.228, 0.02), 0.042, 0.006, chrome)
-	art.disc(sink_body, Vector3(-0.03, 0.232, 0.02), 0.028, 0.004, art.material("2a3130"))
-	basin_water = art.box(sink_body, Vector3(-0.03, 0.305, 0.02), Vector3(0.52, 0.008, 0.36), water_mat)
+	art.box(sink_body, Vector3(0, -0.25, 0), Vector3(1.78, 0.025, 0.60), steel)
+	art.box(sink_body, Vector3(0, 0.33, 0.305), Vector3(1.86, 0.24, 0.07), steel)
+	art.box(sink_body, Vector3(0, 0.33, -0.275), Vector3(1.86, 0.24, 0.13), steel)
+	art.box(sink_body, Vector3(0, 0.525, -0.32), Vector3(1.86, 0.15, 0.03), steel)
+	# Two recessed bowls share a stainless divider and a left drainboard.
+	for x in [-0.30, 0.30, 0.90]:
+		art.box(sink_body, Vector3(x, 0.33, 0.03), Vector3(0.06, 0.24, 0.48), steel)
+	for x in [0.0, 0.60]:
+		art.box(sink_body, Vector3(x, 0.215, 0.03), Vector3(0.54, 0.02, 0.48), basin_dark)
+		art.disc(sink_body, Vector3(x, 0.228, 0.03), 0.042, 0.006, chrome)
+		art.disc(sink_body, Vector3(x, 0.232, 0.03), 0.028, 0.004, art.material("2a3130"))
+	basin_water = art.box(sink_body, Vector3(0, 0.35, 0.03), Vector3(0.54, 0.008, 0.48), water_mat)
+	# Removable blue bus tub nested in the right bowl.
+	var blue: Material = art.material("28647c", 0.0, 0.52)
+	art.box(tub_body, Vector3(0, -0.115, 0), Vector3(0.51, 0.02, 0.46), blue)
+	for side in [-1, 1]:
+		art.box(tub_body, Vector3(0, -0.036, side * 0.22), Vector3(0.51, 0.15, 0.02), blue)
+		art.box(tub_body, Vector3(side * 0.245, -0.036, 0), Vector3(0.02, 0.15, 0.42), blue)
+		art.box(tub_body, Vector3(side * 0.25, 0.037, 0), Vector3(0.045, 0.02, 0.45), blue)
+	# Upright enamel plates in six individual wire slots.
+	art.box(sink_body, Vector3(-0.63, 0.33, 0.03), Vector3(0.60, 0.24, 0.48), steel)
+	for z in [-0.13, 0.13]:
+		art.box(rack_body, Vector3(0,-0.137,z), Vector3(0.55,0.026,0.022), tube)
+	for i in range(CAPACITY + 1):
+		var x := (i - 3) * 0.084
+		for z in [-0.13, 0.13]:
+			art.box(rack_body, Vector3(x,-0.062,z), Vector3(0.009,0.15,0.009), chrome)
+		art.box(rack_body, Vector3(x,0.013,0), Vector3(0.009,0.009,0.27), chrome)
+		if i == CAPACITY:
+			break
+		var clean: Node3D = art.plate(rack_body)
+		clean.rotation.z = PI * 0.5
+		clean.position = Vector3(x + 0.055, 0.022, 0)
+		slots.append(clean)
+		var dirty := dirty_plate(tub_body)
+		dirty.position = Vector3(0, -0.105 + i * 0.023, 0)
+		dirty_stack.append(dirty)
+	for label in [["BERSIH", -0.61], ["BASUH", 0.0], ["KOTOR", 0.60]]:
+		art.sign_text(sink_body, Vector3(label[1], 0.37, 0.342), label[0], 0.00105, Color("173c3e"))
 	# Gooseneck faucet and handles.
 	art.disc(sink_body, Vector3(-0.03, 0.46, -0.22), 0.032, 0.02, chrome)
 	art.disc(sink_body, Vector3(-0.03, 0.57, -0.22), 0.014, 0.22, chrome)
@@ -80,7 +115,6 @@ func _build_sink() -> void:
 	basin_plate = Node3D.new()
 	sink_body.add_child(basin_plate)
 	basin_plate.position = BASIN_CENTER
-	basin_plate.scale = Vector3(0.76, 1.0, 0.76)
 	art.plate(basin_plate)
 	basin_smears = _add_smears(basin_plate)
 	basin_suds = Node3D.new()
@@ -150,14 +184,36 @@ func aim_point() -> Vector3:
 func needs_scrub() -> bool:
 	return has_plate and scrubs < SCRUBS
 
-func is_clean() -> bool:
-	return has_plate and scrubs >= SCRUBS and remaining <= 0.0
+func can_drop() -> bool:
+	return queued < CAPACITY
 
-func put_plate() -> void:
-	has_plate = true
-	scrubs = 0
-	remaining = 0.0
+# One atomic transfer at each boundary. A seventh washed plate waits in
+# the basin when the rack is full until somebody takes a clean one.
+func _transfer() -> void:
+	if has_plate and scrubs == SCRUBS and remaining <= 0.0 and racked < CAPACITY:
+		racked += 1
+		has_plate = false
+		scrubs = 0
+	if not has_plate and queued > 0:
+		queued -= 1
+		has_plate = true
+		scrubs = 0
+		remaining = 0.0
 	_pose()
+
+func put_plate() -> bool:
+	if not can_drop():
+		return false
+	queued += 1
+	_transfer()
+	return true
+
+func take_plate() -> bool:
+	if racked == 0:
+		return false
+	racked -= 1
+	_transfer()
+	return true
 
 func scrub() -> void:
 	if has_plate and scrubs < SCRUBS and remaining <= 0.0:
@@ -169,18 +225,15 @@ func scrub_complete() -> void:
 	if has_plate and scrubs < SCRUBS:
 		scrubs = SCRUBS
 		remaining = 0.0
-		_pose()
-
-func take_plate() -> void:
-	has_plate = false
-	scrubs = 0
-	remaining = 0.0
-	_pose()
+		_transfer()
 
 func advance(dt: float) -> void:
 	if remaining > 0.0:
 		remaining = maxf(0.0, remaining - dt)
-		_pose()
+		if remaining == 0.0:
+			_transfer()
+		else:
+			_pose()
 
 func preview_scrub(offset: float) -> void:
 	if not has_plate:
@@ -193,6 +246,9 @@ func preview_scrub(offset: float) -> void:
 func _pose() -> void:
 	if not is_instance_valid(basin_plate):
 		return
+	for i in CAPACITY:
+		dirty_stack[i].visible = i < queued
+		slots[i].visible = i < racked
 	basin_plate.visible = has_plate
 	basin_water.visible = has_plate
 	if not has_plate:
@@ -220,10 +276,13 @@ func _pose() -> void:
 		basin_suds.visible = scrubs > 0 and scrubs < SCRUBS
 
 func capture() -> Dictionary:
-	return {"has_plate": has_plate, "scrubs": scrubs, "remaining": remaining}
+	return {"queued": queued, "racked": racked, "has_plate": has_plate, "scrubs": scrubs, "remaining": remaining}
 
 func apply(state: Dictionary) -> void:
+	# Older v2 saves have just a basin. Move any finished plate to slot one.
+	queued = int(state.get("queued", 0))
+	racked = int(state.get("racked", 0))
 	has_plate = state.get("has_plate", false)
 	scrubs = int(state.get("scrubs", 0))
 	remaining = float(state.get("remaining", 0.0))
-	_pose()
+	_transfer()

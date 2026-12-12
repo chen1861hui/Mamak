@@ -377,7 +377,7 @@ func finish_day_one():
 	check(s.paid_today == s.TUTORIAL_GUESTS and s.revenue_sen == s.TUTORIAL_GUESTS*s.PRICE_SEN,"three diners each paid exactly once (RM %.2f)" % (s.revenue_sen/100.0))
 	check(s.wallet_sen == s.START_WALLET_SEN - s.spend_sen + s.revenue_sen,"cash box = start − purchases + takings (RM %.2f)" % (s.wallet_sen/100.0))
 	check(s.guests.is_empty() and shop.art.daylight.clock_text() == "22:00","shop empty at 22:00")
-	check(shop.summary_panel.visible and shop.summary_title.text == "第 1 天收档" and shop.summary_text.text.contains("服务客人 3 位") and shop.summary_text.text.contains("盘叠干净"),"closing count panel")
+	check(shop.summary_panel.visible and shop.summary_title.text == "第 1 天收档" and shop.summary_text.text.contains("服务客人 3 位") and shop.summary_text.text.contains("盘叠干净") and shop.summary_text.text.contains("沥水架"),"closing count panel")
 	var ledger: Dictionary = s.summary
 	check(ledger.bowl + ledger.crate_portions + shop.portions == s.CRATE_PORTIONS*(s.spend_sen/s.CRATE_PRICE_SEN),"every bought portion is either used or still in stock")
 	if "--trace" in OS.get_cmdline_user_args():
@@ -659,10 +659,108 @@ func limits():
 	await bot.frames(2)
 	check(not s.bankrupt,"pending payment postpones bankruptcy")
 
+func plate_total() -> int:
+	var sink = shop.dishwash
+	var total: int = shop.service.plate_stock + sink.queued + sink.racked + int(sink.has_plate)
+	for worker in shop._workers() + [shop.service.staff.worker]:
+		total += int(worker.hand in ["plate", "meal", "dirty"])
+	for dish in get_nodes_in_group("dishes"):
+		total += int(dish.get_meta("item") in ["plate", "meal", "dirty"])
+	return total
+
+func queued_washing():
+	var s = shop.service
+	var sink = shop.dishwash
+	# A shop with extra purchased plates can saturate both sides of the sink.
+	s.plate_capacity = 14
+	s.plate_stock = 14
+	await bot.stand(bot.SINK_STAND, sink.tub_body.global_position)
+	check(shop._tag() == "tub", "dirty bus tub has its own interaction target")
+	for i in 8:
+		s.take_plate()
+		shop._set_hand("dirty")
+		await bot.press()
+		check(plate_total() == 14, "conserved plates after drop %d" % (i + 1))
+	check(sink.queued == 6 and sink.has_plate and shop.hand == "dirty" and shop.dirty_plate_count() == 8, "full tub refuses eighth plate without losing it")
+	check(sink.dirty_stack.filter(func(p): return p.visible).size() == 6, "six visible dirty plates in bus tub")
+	# Preserve the refused plate on a table while the first is washed.
+	shop.spawn_dish(Layout.TABLES[1].pos + Vector3.UP * 0.445, "dirty", shop.next_dish_id)
+	shop.next_dish_id += 1
+	shop._set_hand("")
+	shop.gestures = true
+	await bot.stand(bot.SINK_STAND, sink.aim_point())
+	await bot.swipe([Vector2(60,0),Vector2(-60,0),Vector2(60,0),Vector2(-60,0)])
+	check(sink.racked == 1 and sink.has_plate and sink.queued == 5 and sink.scrubs == 0, "one gesture racks one and loads the next")
+	shop.gestures = false
+	await bot.press()
+	await bot.frames(28)
+	await bot.stand(Vector3(-1.5,0.87,-1.55),bot.STACK)
+	await bot.press()
+	check(shop.hand == "plate" and plate_total() == 14, "plate in hand alongside stock, tub, basin, rack and table")
+	var live: Dictionary = shop.network._snapshot()
+	shop.save_business()
+	shop.queue_free()
+	await process_frame
+	await load_shop()
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	s = shop.service
+	sink = shop.dishwash
+	check(sink.queued == 5 and sink.racked == 1 and sink.has_plate and sink.scrubs == 1 and shop.hand == "plate" and s.plate_stock == 5 and shop.table_dishes(1).size() == 1 and plate_total() == 14, "resume with plates in every location and partially scrubbed basin")
+	sink.apply({"has_plate":true,"scrubs":3,"remaining":0.0})
+	check(sink.racked == 1 and sink.queued == 0 and not sink.has_plate, "legacy clean basin migrates to the rack")
+	shop.apply_shared(live,0.075)
+	check(sink.capture() == live.sink and plate_total() == 14, "shared snapshot restores all sink transfers")
+	await bot.stand(Vector3(-1.5,0.87,-1.55),bot.STACK)
+	await bot.press()
+	await bot.stand(bot.SINK_STAND, sink.rack_body.global_position)
+	check(shop._tag() == "rack", "rack can be targeted while basin is busy")
+	# Replay two ray-checked co-op requests against the same last slot.
+	for w in shop.network.stations.slice(0,2):
+		w.peer = 100 + w.station
+		shop.network._apply_action({"station":w.station, "action":"use", "view":shop.cam.global_transform, "tag":"rack", "id":0, "hand":"", "free":false, "yaw":0.0})
+		w.peer = 0
+	check(sink.racked == 0 and shop.network.stations[0].hand == "plate" and shop.network.stations[1].hand == "" and plate_total() == 14, "two simultaneous rack requests give out exactly one plate")
+	shop.staff_interact(shop.network.stations[0], shop.stations.stack, "use")
+	shop.gestures = true
+	await bot.stand(bot.SINK_STAND,sink.aim_point())
+	for i in 6:
+		await bot.swipe([Vector2(60,0),Vector2(-60,0),Vector2(60,0),Vector2(-60,0)])
+	check(sink.racked == 6 and sink.slots.all(func(p): return p.visible) and not sink.has_plate and plate_total() == 14, "all six drying slots fill without losing a plate")
+	s.take_plate()
+	shop._set_hand("dirty")
+	await bot.press()
+	await bot.swipe([Vector2(60,0),Vector2(-60,0),Vector2(60,0),Vector2(-60,0)])
+	check(sink.racked == 6 and sink.has_plate and not sink.needs_scrub() and plate_total() == 14, "finished plate waits safely when rack is full")
+	await bot.stand(bot.SINK_STAND, sink.rack_body.global_position)
+	await bot.press()
+	check(shop.hand == "plate" and sink.racked == 6 and not sink.has_plate and plate_total() == 14, "rack pickup frees a slot for the waiting plate")
+	await bot.stand(Vector3(-1.5,0.87,-1.55),bot.STACK)
+	await bot.press()
+	for i in 3:
+		s.take_plate()
+		shop._set_hand("dirty")
+		await bot.stand(bot.SINK_STAND, sink.tub_body.global_position)
+		await bot.press()
+	s.staff.set_hired("dishwasher",true)
+	var conserved := true
+	var saw_scrub := false
+	var saw_pickup := false
+	for frame in 6000:
+		await physics_frame
+		if plate_total() != 14:
+			conserved = false
+		saw_scrub = saw_scrub or sink.scrubs > 0
+		saw_pickup = saw_pickup or s.staff.worker.hand == "dirty"
+		if s.plate_stock == 14:
+			break
+	check(saw_scrub and saw_pickup and s.plate_stock == 14 and conserved, "NPC clears the queue, rack and remaining table, conserving all 14 plates each tick")
+
 func plates_and_washing():
 	shop.start.pressed.emit()
 	await bot.frames(3)
 	var s = shop.service
+	var initial: Dictionary = shop.capture_state()
 	# Physics check: sink at back right does not block kitchen worktops, grill or staff aisle.
 	var grill_spot := Transform3D(Basis.IDENTITY,Vector3(0,0.9,-1.55))
 	check(not shop.player.test_move(grill_spot,Vector3(2.1,0,0)),"cook can reach prep worktop from grill")
@@ -743,7 +841,7 @@ func plates_and_washing():
 		await bot.press()
 		check(shop.dishwash.scrubs == step_i + 1,"key-mode scrub %d / %d" % [step_i + 1, shop.Dishwash.SCRUBS])
 		await bot.frames(28)
-	check(shop.dishwash.is_clean(),"plate clean after 3 key scrubs")
+	check(shop.dishwash.racked == 1 and not shop.dishwash.has_plate,"plate in rack after 3 key scrubs")
 	await bot.press()
 	check(shop.hand == "plate" and not shop.dishwash.has_plate,"E takes out clean plate from sink")
 	await bot.stand(Vector3(-1.5,0.87,-1.55),bot.STACK)
@@ -763,13 +861,16 @@ func plates_and_washing():
 	await bot.swipe([Vector2(60,0),Vector2(-60,0)])
 	check(shop.dishwash.scrubs == 0,"incomplete horizontal scrub rejected")
 	await bot.swipe([Vector2(60,0),Vector2(-60,0),Vector2(60,0),Vector2(-60,0)])
-	check(shop.dishwash.is_clean(),"3 horizontal direction changes (>40px) wash plate clean")
+	check(shop.dishwash.racked == 1 and not shop.dishwash.has_plate,"3 horizontal direction changes (>40px) wash plate clean")
 	await bot.press()
 	check(shop.hand == "plate" and not shop.dishwash.has_plate,"E takes out clean plate in gesture mode")
 	# Verify clean plate from sink can directly plate cooked roti.
 	await bot.stand(Vector3(2.65,0.87,-1.55),cooked.global_position)
 	await bot.press()
 	check(shop.hand == "meal","clean plate from sink can plate cooked roti directly")
+	shop.restore_state(initial)
+	await bot.frames(2)
+	await queued_washing()
 
 func patience_checks():
 	shop.start.pressed.emit()

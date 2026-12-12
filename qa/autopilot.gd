@@ -10,7 +10,7 @@ const PASS_SPOTS := [Vector3(-1.72,1.0,-0.13), Vector3(-1.30,1.0,0.22), Vector3(
 const PREP_SPOTS := [Vector3(2.1,1.0,-0.13), Vector3(1.55,1.0,-0.13), Vector3(1.55,1.0,0.30)]
 const BOWL := Vector3(2.65,1.12,0.26)
 const STACK := Vector3(-2.55,1.08,0.24)
-const SINK_STAND := Vector3(3.9,0.87,-1.75)
+const SINK_STAND := Vector3(3.46,0.87,-1.75)
 const TILL_STAND := Layout.TILL_STAND
 const SIGN_STAND := Layout.SIGN_STAND
 const DENOM_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6]
@@ -213,8 +213,8 @@ func step() -> String:
 			await press()
 			return _do("plate back on stack")
 		"dirty":
-			if not shop.dishwash.has_plate:
-				await stand(SINK_STAND,shop.dishwash.aim_point())
+			if shop.dishwash.can_drop():
+				await stand(SINK_STAND,shop.dishwash.tub_body.global_position)
 				await press()
 				return _do("dirty plate into sink")
 			var rest := free_spot(PREP_SPOTS + PASS_SPOTS)
@@ -283,20 +283,20 @@ func front_step() -> String:
 			await stand(Vector3(loose.global_position.x,0.87,1.2),loose.global_position)
 			await press()
 			return _do("pick meal from pass")
-		if loose and loose.get_meta("item")=="cooked" and s.plate_stock == 0 and dishes("dirty").is_empty() and not shop.dishwash.has_plate:
+		if loose and loose.get_meta("item")=="cooked" and s.plate_stock == 0 and dishes("dirty").is_empty() and not shop.dishwash.has_plate and not shop.dishwash.racked:
 			await stand(Vector3(loose.global_position.x,0.87,1.2),loose.global_position)
 			await press()
 			return _do("pick bare cooked roti from pass")
+	if shop.dishwash.racked:
+		await stand(SINK_STAND,shop.dishwash.rack_body.global_position)
+		await press()
+		return _do("take clean plate")
 	# Wash any plate already in the sink.
 	if shop.dishwash.has_plate:
 		if shop.dishwash.needs_scrub() and shop.dishwash.remaining <= 0.0:
 			await stand(SINK_STAND,shop.dishwash.aim_point())
 			await press()
 			return _do("scrub %d" % shop.dishwash.scrubs)
-		if shop.dishwash.is_clean():
-			await stand(SINK_STAND,shop.dishwash.aim_point())
-			await press()
-			return _do("take clean plate")
 	# A guest waits at the door while every table still has dirty plates.
 	if not guests_in([Stage.QUEUE]).is_empty() and s.free_table()==0:
 		for number in s.active_tables():
