@@ -32,17 +32,19 @@
 | 人物 | 顾客、abang、联机替身、雇佣员工和路人已全面接入 [person_mh.gd](game/people/person_mh.gd) 的 7 款写实 MakeHuman/MPFB 人物（含 `short_older_woman` 马来西亚阿姨低髻盘发重做）：`short_older_woman`（娇小微丰 50 多岁阿姨，1.56 m，27,673 面）、`young_woman`（纤细匀称 20 多岁华裔女生，1.62 m）、`older_man`（清瘦匀称 60 多岁华裔大叔，1.67 m）、`regular`（中等壮实 40 多岁印裔大叔，1.69 m）、`heavy_uncle`（宽厚丰腴 40 岁末大叔，1.72 m）、`office_worker`（匀称精干 30 岁初上班族，1.74 m）与 `slim_young_man`（高瘦 20 多岁巫裔青年，1.79 m），并按体型校准坐姿抬升、围裙前胸厚度与工位号高度。材质着色器（[shirt_tint.gdshader](game/people/shirt_tint.gdshader)、[hair_cutout.gdshader](game/people/hair_cutout.gdshader)）已同步升级。人物署名见 [人物 CREDITS](game/people/CREDITS.md)，导出的 PCK 包含该文件。 |
 | 共享布局与逻辑 | 主线统筹维护 [layout_v3.gd](game/layout_v3.gd)、[布局说明](art-direction/layout-v3.md)、[stall.gd](game/stall.gd)、[grill_slot.gd](game/grill_slot.gd)、[prep_dough.gd](game/prep_dough.gd)、[service.gd](game/service.gd)、[computer_os.gd](game/ui/computer_os.gd)、[pos.gd](game/ui/pos.gd)、[shop_staff.gd](game/shop_staff.gd)、[shift_network.gd](game/shift_network.gd) 与 [回归脚本](qa/regress.ps1)。需要调整碰撞、桌号或路线时，先在共享布局里对齐，再同步室内外外观。 |
 
-## V3 街角店屋发行记录（含店铺电脑系统、NPC 员工/雨棚扩建与 BAYAR POS 收银）
+## V3 街角店屋发行记录（含店铺电脑系统、NPC 员工/雨棚扩建、BAYAR POS 收银与 r1 玩法/精简界面/音频）
 
-下载本地 [KedaiMamak-Windows.zip](build/KedaiMamak-Windows.zip)，解压后运行 `KedaiMamak.exe`。压缩包包含同目录下的 `KedaiMamak.exe`（109,268,480 字节）、`KedaiMamak.pck`（95,841,132 字节）、`Godot-Licenses.txt`（99,915 字节），三项均与 build 中的文件逐字节核对一致。Godot 4.7.2 标准版 Windows x64，渲染方式为 Forward+。沿用现有 4.7.2 发行 EXE，重新导出 PCK 并打包。
+下载本地 [KedaiMamak-Windows.zip](build/KedaiMamak-Windows.zip)，解压后运行 `KedaiMamak.exe`。压缩包包含同目录下的 `KedaiMamak.exe`（109,268,480 字节）、`KedaiMamak.pck`（96,264,052 字节）、`Godot-Licenses.txt`（99,915 字节），三项均与 build 中的文件逐字节核对一致。Godot 4.7.2 标准版 Windows x64，渲染方式为 Forward+。沿用现有 4.7.2 发行 EXE，重新导出 PCK 并打包。
 
-- ZIP 大小与 SHA-256：124130949 字节，SHA-256 为 `07c517dc3b13e2c08e74350841dfa2fb101c41b94e92fbf55bf16b81fc7de3ba`。
-- 源码回归：56 组、1028 项检查通过，0 项失败，`ALL GREEN`。见 [源码日志](build/regress-source.log)。
-- PCK 回归：56 组、1028 项检查通过，0 项失败，`ALL GREEN`。见 [发行日志](build/regress-release.log)。
+- ZIP 大小与 SHA-256：124505976 字节，SHA-256 为 `bc6c8d30e72dce3cef1d9f5d2366e3cdc2e34814ab5f528b37109c54a95c7374`。
+- 源码回归：58 组、1089 项检查通过，0 项失败，`ALL GREEN`。见 [源码日志](build/regress-source.log)。
+- PCK 回归：58 组、1089 项检查通过，0 项失败，`ALL GREEN`。见 [发行日志](build/regress-release.log)。
 - EXE 启动：使用临时存档，无头启动 300 帧后正常退出（退出码 0），日志中未见脚本错误。见 [启动日志](build/release-smoke.log)。
-- 非无头实机抽查：RTX 5060 Ti、Vulkan Forward+，窗口实机执行 [qa/gameplay_shots.gd](qa/gameplay_shots.gd)（14 张专项核验图，1280×720 及桌面 1920×1080，42 项断言全绿，逐张目视复核通过）。
+- 非无头实机抽查：窗口实机执行 [qa/street_preview.gd](qa/street_preview.gd)（27 张，1664×936，街角黄昏 188.5 FPS / 5.30 ms，室内铁板黄昏 174.6 FPS / 5.73 ms；退出时 Godot 报告 7 个纹理 RID 未释放，见[街景日志](build/street-preview-r1.log)）与 [qa/gameplay_shots.gd](qa/gameplay_shots.gd)（14 张，1280×720 及桌面 1920×1080，44 项断言全绿，见[实机日志](build/gameplay-shots-r1.log)），共 41 张核验截图汇总至 [r1 核验截图](build/review-r1/)。
 
-回归包含练习和三条出餐路线、3 烤位独立受热/翻面/清焦饼、双面多单单夹、手势拖拽实时形变、视角晃动与设置持久化、Shift 冲刺/Space 跳跃与碰撞边界、完整营业日、限额和结业、洗盘、客人流失、双街动线与空气墙边界、**BAYAR POS 收银（找零盘/少找多找/撤回清零/QR 扫码/排队与收银中占锁/小票弹出/Terima kasih）**、**店铺电脑（桌面/混合购物车与在途 ETA/聘雇收银员与洗碗工/购买雨棚开放 09–11 桌/账本结转/旧存档兼容）**、正常退出与强退恢复矩阵（含 `mid_sale` 找零中途退出与强退恢复），以及同机 4 进程 ENet 实时联机（含主机重启、逆序重连、工位与手持物恢复、第 5 人被拒、大快照超 MTU 可靠回退及第 2 天开档）。实体多机和跨家庭网络仍待实测。
+r1（基线 `1b1a568`）合入首轮玩法打磨（重叠服务教学、工资底线保护与联机厨房认领标记）、精简 HUD/BAYAR POS/店铺电脑文案，以及 CC0 程序化音效与 3D 音频系统（含菜单音频设置、联机音频状态同步与工位认领音效，`audio/CREDITS.md` 已随 PCK 打包）。
+
+回归包含练习和三条出餐路线、3 烤位独立受热/翻面/清焦饼、双面多单单夹、手势拖拽实时形变、视角晃动与设置持久化、Shift 冲刺/Space 跳跃与碰撞边界、完整营业日、限额和结业、洗盘、客人流失、双街动线与空气墙边界、**BAYAR POS 收银（找零盘/少找多找/撤回清零/QR 扫码/排队与收银中占锁/小票弹出/Terima kasih）**、**店铺电脑（桌面/混合购物车与在途 ETA/聘雇收银员与洗碗工/购买雨棚开放 09–11 桌/账本结转/旧存档兼容）**、**首轮经济/高峰客流（`economy`、`rush`）与音频设置验证**、正常退出与强退恢复矩阵（含 `mid_sale` 找零中途退出与强退恢复），以及同机 4 进程 ENet 实时联机（含主机重启、逆序重连、工位与手持物恢复、第 5 人被拒、大快照超 MTU 可靠回退及第 2 天开档）。实体多机和跨家庭网络仍待实测。
 
 v7 将可步行范围延伸至主街与支街对面的五脚基，两处斑马线有车辆让行，并开放通往西侧装货卷帘门附近的后巷及支街北段。厨房采用双槽不锈钢水槽，配有右侧脏盘周转盆、中间洗涤槽和左侧六位净盘架。窗口实机以 1664×936 拍摄两侧五脚基、斑马线、西侧步道、装货卷帘门、支街北端双向视角，以及洗碗工在岗和无人值守时的满载水槽。街角黄昏 176.0 FPS（5.68 ms），室内铁板黄昏 174.9 FPS（5.72 ms）。退出时 Godot 报告 7 个纹理 RID 未释放。见 [v7 核验截图](build/review-v7/)及[截图日志](build/street-preview-v7.log)。
 
