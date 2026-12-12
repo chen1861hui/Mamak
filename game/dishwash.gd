@@ -16,6 +16,7 @@ var tub_body: StaticBody3D
 var rack_body: StaticBody3D
 var queued := 0
 var racked := 0
+var washed := 0
 var dirty_stack: Array[Node3D] = []
 var slots: Array[Node3D] = []
 var stack_plates: Array[Node3D] = []
@@ -192,6 +193,7 @@ func can_drop() -> bool:
 func _transfer() -> void:
 	if has_plate and scrubs == SCRUBS and remaining <= 0.0 and racked < CAPACITY:
 		racked += 1
+		washed += 1
 		has_plate = false
 		scrubs = 0
 	if not has_plate and queued > 0:
@@ -276,12 +278,13 @@ func _pose() -> void:
 		basin_suds.visible = scrubs > 0 and scrubs < SCRUBS
 
 func capture() -> Dictionary:
-	return {"queued": queued, "racked": racked, "has_plate": has_plate, "scrubs": scrubs, "remaining": remaining}
+	return {"queued": queued, "racked": racked, "washed": washed, "has_plate": has_plate, "scrubs": scrubs, "remaining": remaining}
 
 func apply(state: Dictionary) -> void:
 	# Older v2 saves have just a basin. Move any finished plate to slot one.
 	queued = int(state.get("queued", 0))
 	racked = int(state.get("racked", 0))
+	washed = int(state.get("washed", racked))
 	has_plate = state.get("has_plate", false)
 	scrubs = int(state.get("scrubs", 0))
 	remaining = float(state.get("remaining", 0.0))

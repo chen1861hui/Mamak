@@ -31,7 +31,10 @@ const PATIENCE_QUEUE := 60.0
 const PATIENCE_GREET := 45.0
 const PATIENCE_FOOD := 100.0
 const TUTORIAL_GAP := 5.0
-const NORMAL_GAP := 24.0
+const TUTORIAL_PAIR_GAP := 3.0
+const FIRST_ARRIVAL := 3.0
+const PAIR_PERIOD := 48.0
+const PAIR_GAP := 4.0
 const OPEN_MINUTE := 16*60 + 30
 const CLOSING_MINUTE := 22*60
 const TILL_SPOT := Layout.TILL_SPOT
@@ -56,6 +59,7 @@ var next_ticket := 1
 var next_uid := 1
 var till_turns := 0
 var arrival_timer := 0.0
+var last_table := 0
 # Two people reaching for the sign at once should not flip it straight back.
 const SIGN_COOLDOWN := 1.5
 var sign_cooldown := 0.0
@@ -326,12 +330,10 @@ func announce(message: String) -> void:
 
 func tick(dt: float) -> void:
 	sign_cooldown = maxf(0.0,sign_cooldown-dt)
-	if bankrupt:
+	if bankrupt or closed:
 		return
 	delivery.tick(dt)
-	if closed:
-		return
-	if open and past_closing():
+	if open and day > 1 and past_closing():
 		open = false
 		announce("22:00 到了，招牌翻到 TUTUP。店里的客人照常服务。")
 	if open:
@@ -341,15 +343,16 @@ func tick(dt: float) -> void:
 	_tick_staff(dt)
 	_tick_sale(dt)
 	advance_till_visuals(dt)
-	if opened_today and not open and guests.is_empty():
-		_close_day()
-	elif out_of_business():
+	if out_of_business():
+		_pay_wages()
 		bankrupt = true
 		open = false
 		active_sale = {}
 		computer_owner = 0
 		summary = _summary()
 		announce("店铺经营结束。")
+	elif opened_today and not open and guests.is_empty():
+		_close_day()
 	refresh()
 
 func _tick_sale(dt: float) -> void:
@@ -408,44 +411,53 @@ func past_closing() -> bool:
 	var minute: float = art.daylight.minutes
 	return minute >= CLOSING_MINUTE or minute < 6*60
 
+func tutorial_complete() -> bool:
+	if day > 1:
+		return true
+	if paid_today < TUTORIAL_GUESTS:
+		return false
+	# New tutorial meals always leave a dirty plate. Legacy shifts could
+	# serve all three bare, leaving nothing available to wash.
+	return shop.dishwash.washed > 0 or (not shop.dishwash.has_plate and shop.dirty_plate_count() == 0)
+
 func _arrivals(dt: float) -> void:
 	arrival_timer += dt
 	if day == 1:
 		if spawned >= target_guests:
 			return
-		var latest = _latest_guest()
-		if spawned > 0 and latest and latest.stage < Diner.Stage.EATING:
-			arrival_timer = 0.0
-			return
-		if spawned > 0 and arrival_timer < TUTORIAL_GAP:
+		# One solo order, then a pair. Include both walks to the table so
+		# the last guest is ready to order while the second roti cooks.
+		if spawned == 1:
+			if not guests.is_empty() and guests[0].stage < Diner.Stage.EATING:
+				arrival_timer = 0.0
+				return
+			if arrival_timer < TUTORIAL_GAP:
+				return
+		elif spawned == 2 and arrival_timer < TUTORIAL_PAIR_GAP:
 			return
 		_spawn()
 		if spawned >= target_guests:
 			open = false
 			announce("今天的教学客人都进门了，招牌已翻到 TUTUP。送走店里的客人就收档。")
-	elif arrival_timer >= (3.0 if spawned == 0 else NORMAL_GAP) and _queued() == 0:
+	else:
+		var gap := PAIR_GAP if spawned % 2 else PAIR_PERIOD - PAIR_GAP
+		if arrival_timer < (FIRST_ARRIVAL if spawned == 0 else gap):
+			return
+		# One queue per door. The other entrance can still admit a guest.
+		for g in guests:
+			if g.stage == Diner.Stage.QUEUE and g.entry == _next_entry():
+				return
 		_spawn()
 
-func _latest_guest():
-	var latest = null
-	for g in guests:
-		if latest == null or g.uid > latest.uid:
-			latest = g
-	return latest
-
-func _queued() -> int:
-	var count := 0
-	for g in guests:
-		if g.stage == Diner.Stage.QUEUE:
-			count += 1
-	return count
+func _next_entry() -> String:
+	return "main" if spawned % 2 == 0 else "side"
 
 func _spawn() -> void:
 	var g = _make_guest(next_uid)
 	next_uid += 1
 	g.number = next_ticket
 	next_ticket += 1
-	var entry_key := "main" if spawned % 2 == 0 else "side"
+	var entry_key := _next_entry()
 	var entry_spec: Dictionary = Layout.ENTRIES[entry_key]
 	g.entry = entry_key
 	g.position = entry_spec.spawn
@@ -463,7 +475,9 @@ func _make_guest(uid: int):
 	return g
 
 func free_table() -> int:
-	for number in active_tables():
+	var numbers := active_tables()
+	for offset in range(numbers.size()):
+		var number := numbers[(last_table + offset) % numbers.size()]
 		if table_free(number):
 			return number
 	return 0
@@ -512,6 +526,7 @@ func _tick_guest(g, dt: float) -> void:
 				var number := free_table()
 				if number:
 					g.table = number
+					last_table = number
 					g.path = Layout.TABLES[number].to_seat.duplicate()
 					g.patience = 0.0
 					g.patience_limit = 0.0
@@ -600,27 +615,53 @@ func waiting_at_till_count() -> int:
 	return till_waiting_guests().size()
 
 func _close_day() -> void:
-	if closed:
+	if closed or bankrupt or not tutorial_complete():
 		return
 	closed = true
 	open = false
 	active_sale = {}
 	computer_owner = 0
-	wages_sen = wages_due()
-	wallet_sen -= wages_sen
+	_pay_wages()
 	if not past_closing():
 		art.daylight.set_minutes(CLOSING_MINUTE)
 	summary = _summary()
 	ledger.append(ledger_row())
 	announce("第 %d 天收档。" % day)
 
+func _pay_wages() -> void:
+	wages_sen = wages_due()
+	wallet_sen -= wages_sen
+	wage_commitments.clear()
+
+func _has_supply() -> bool:
+	if bowl_stock > 0 or premade_stock > 0:
+		return true
+	for order in delivery.transit_orders():
+		if order.items.has("crate") or order.items.has("premade"):
+			return true
+	return shop.has_food_or_stock()
+
+func _spend_error(cost: int, buying_food := false) -> String:
+	var available := wallet_sen - wages_due() - cost
+	if available < 0:
+		return "预留今日工资后余额不够。" if wages_due() else "钱箱余额不够。"
+	if buying_food or available >= CRATE_PRICE_SEN:
+		return ""
+	# Receivables count toward the next restock, never today's payroll.
+	for g in guests:
+		if g.owes_money():
+			available += PRICE_SEN
+	if available < CRATE_PRICE_SEN and not _has_supply():
+		return "请预留 RM %.2f 补面料，或先订面料箱。" % (CRATE_PRICE_SEN/100.0)
+	return ""
+
 func out_of_business() -> bool:
-	if wallet_sen >= CRATE_PRICE_SEN or bowl_stock > 0 or delivery.in_transit() > 0:
+	if wallet_sen - wages_due() >= CRATE_PRICE_SEN:
 		return false
 	for g in guests:
 		if g.owes_money():
 			return false
-	return not shop.has_food_or_stock()
+	return not _has_supply()
 
 func _summary() -> Dictionary:
 	var crates: int = shop.crate_portions()
@@ -633,18 +674,24 @@ func _summary() -> Dictionary:
 		"clean_plates":plate_stock,"racked":shop.dishwash.racked,"dirty_plates":shop.dirty_plate_count(),"wages":wages_sen}
 
 func start_next_day() -> void:
-	if not closed or bankrupt:
+	if not closed or bankrupt or not tutorial_complete():
 		return
 	day += 1
 	closed = false
 	open = false
 	opened_today = false
 	spawned = 0
+	last_table = 0
 	arrival_timer = 0.0
 	revenue_sen = 0
 	spend_sen = 0
 	wages_sen = 0
-	wage_commitments = staff.hired.duplicate()
+	wage_commitments.clear()
+	for role in staff.hired.keys():
+		if _spend_error(STAFF_WAGES[role]) == "":
+			wage_commitments[role] = true
+		else:
+			staff.set_hired(role, false)
 	opening_wallet_sen = wallet_sen
 	paid_today = 0
 	walked_out = 0
@@ -724,8 +771,9 @@ func _checkout(revision: int) -> String:
 	if packages.size() + delivery.in_transit() > MAX_IN_TRANSIT:
 		return "货车最多装 %d 箱。请减少数量或等送到后再结账。" % MAX_IN_TRANSIT
 	var total := cart_total()
-	if total > wallet_sen:
-		return "钱箱余额不够。"
+	var reason := _spend_error(total, cart.has("crate") or cart.has("premade"))
+	if reason != "":
+		return reason
 	wallet_sen -= total
 	spend_sen += total
 	ordered_plates += extra
@@ -759,8 +807,9 @@ func _set_staff(role: String, hire: bool) -> String:
 		return ""
 	if hire:
 		var new_wage: int = 0 if wage_commitments.has(role) else STAFF_WAGES[role]
-		if wallet_sen < wages_due() + new_wage:
-			return "钱箱余额不够支付今日工资。"
+		var reason := _spend_error(new_wage)
+		if reason != "":
+			return reason
 		wage_commitments[role] = true
 	staff.set_hired(role, hire)
 	return "已聘用 · 工资收档结算" if hire else "已解雇 · 今天的工资仍会结算"
@@ -771,8 +820,9 @@ func _tick_staff(dt: float) -> void:
 func _buy_awning() -> String:
 	if awning_open:
 		return ""
-	if wallet_sen < AWNING_PRICE_SEN:
-		return "钱箱余额不够购买雨棚。"
+	var reason := _spend_error(AWNING_PRICE_SEN)
+	if reason != "":
+		return reason
 	wallet_sen -= AWNING_PRICE_SEN
 	spend_sen += AWNING_PRICE_SEN
 	_apply_awning(true)
@@ -807,8 +857,10 @@ func toggle_sign() -> String:
 	if open:
 		open = false
 		refresh()
+		if day == 1 and spawned < TUTORIAL_GUESTS:
+			return "教学暂停 · 翻回 BUKA 继续接客"
 		return "招牌翻到 TUTUP：不再接新客，店里的客人照常服务。"
-	if past_closing():
+	if day > 1 and past_closing():
 		return "已过 22:00，今天不再开门。"
 	if day == 1 and spawned >= target_guests:
 		return "今天的教学客人已经到齐。"
@@ -1232,6 +1284,16 @@ func objective() -> String:
 		return "店铺经营结束"
 	if closed:
 		return "第 %d 天已收档" % day
+	if day == 1 and opened_today:
+		if not open and spawned < TUTORIAL_GUESTS and guests.is_empty():
+			return "翻回 BUKA 继续教学 · 已收款 %d/3" % paid_today
+		if clipped_orders.size() >= 2:
+			return "两张夹单 · 用铁板空位同时煎两份"
+		if shop.dishwash.washed == 0 and _paying_guest() == null:
+			if shop.dishwash.has_plate:
+				return "在水槽擦洗一个脏盘 · 共三次"
+			if shop.dirty_plate_count() > 0 and clipped_orders.is_empty():
+				return "收一个脏盘 · 送到厨房右后方水槽"
 	var urgent = null
 	var rank := {Diner.Stage.PAYMENT:0, Diner.Stage.GREETING:1, Diner.Stage.HEARD:1, Diner.Stage.CARRY_NOTE:2, Diner.Stage.COOKING:3, Diner.Stage.QUEUE:4}
 	for g in guests:
@@ -1339,11 +1401,44 @@ func _refresh_pos_screen() -> void:
 
 # ---- persistence and replication ----
 
+func recover_shift() -> void:
+	# Host load only. Older v2 shifts could time out before opening, pay
+	# wages without a reserve, or close the tutorial after a single sale.
+	if bankrupt:
+		return
+	if closed and not tutorial_complete():
+		closed = false
+		summary = {}
+		if not ledger.is_empty() and ledger.back().day == day:
+			ledger.pop_back()
+	if not closed and not opened_today and past_closing():
+		art.daylight.set_minutes(OPEN_MINUTE)
+	if wallet_sen < 0:
+		if closed:
+			wages_sen = maxi(0, wages_sen + wallet_sen)
+			summary.wages = wages_sen
+			summary.wallet = 0
+			if not ledger.is_empty():
+				ledger.back().wages = wages_sen
+				ledger.back().wallet = 0
+		else:
+			opening_wallet_sen -= wallet_sen
+		wallet_sen = 0
+	if not closed and wages_due() > wallet_sen:
+		for role in wage_commitments.keys():
+			if wages_due() <= wallet_sen:
+				break
+			wage_commitments.erase(role)
+			if staff.hired.has(role):
+				staff.set_hired(role, false)
+	refresh()
+
 func capture(live := false) -> Dictionary:
 	var crowd := []
 	for g in guests:
 		crowd.append(g.capture())
 	var data := {"day":day,"target":target_guests,"open":open,"opened":opened_today,"spawned":spawned,
+		"last_table":last_table,
 		"ticket_no":next_ticket,"uid":next_uid,"turns":till_turns,"arrival":arrival_timer,
 		"wallet":wallet_sen,"revenue":revenue_sen,"spend":spend_sen,"paid":paid_today,"walked_out":walked_out,"lost_at_open":lost_at_open,
 		"bowl":bowl_stock,"plates":plate_stock,"closed":closed,"bankrupt":bankrupt,"summary":summary,"guests":crowd,
@@ -1366,7 +1461,8 @@ func capture(live := false) -> Dictionary:
 
 func apply(state: Dictionary, animate_dt := 0.0) -> void:
 	day = state.day
-	target_guests = state.target
+	target_guests = TUTORIAL_GUESTS if day == 1 else state.target
+	last_table = int(state.get("last_table",0))
 	open = state.open
 	opened_today = state.opened
 	spawned = state.spawned

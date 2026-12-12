@@ -10,6 +10,7 @@ const PosOverlay = preload("res://ui/pos.gd")
 const ComputerOS = preload("res://ui/computer_os.gd")
 const READY := 4.0
 const BURN := 11.0
+const CLAIM_SECONDS := 5.0
 const REACH := 3.2
 const GRILL_SPOTS := [Vector3(0,0.505,0.06),Vector3(0.64,0.505,0.06),Vector3(-0.64,0.505,0.06)]
 const SAVE_VERSION := 2
@@ -46,6 +47,9 @@ var tips_file := "user://kitchen-tips.cfg"
 var tip_key := ""
 var tip_left := 0.0
 var grill_slots: Array[GrillSlot] = []
+# Positive keys are dough dish IDs. Negative keys are -(griddle index + 1).
+var claims := {}
+var claim_badges := {}
 var spatula: Node3D
 var carry_model: Node3D
 var ghost: Node3D
@@ -482,7 +486,7 @@ func _input(event: InputEvent) -> void:
 			KEY_Q: pending = "lift_dough"
 			KEY_R: angle += PI/12
 			KEY_T:
-				if not network.is_guest():
+				if not business and OS.has_feature("editor") and not network.is_guest():
 					art.daylight.set_minutes(art.daylight.minutes + 60.0)
 	if paused or _summary_active() or _pos_active():
 		return
@@ -574,6 +578,7 @@ func _physics_process(dt: float) -> void:
 	if paused and not network.active:
 		return
 	network.tick(dt)
+	_tick_claims(dt)
 	for dough in get_tree().get_nodes_in_group("working_dough"):
 		dough.advance(dt)
 	if not network.is_guest():
@@ -605,7 +610,7 @@ func _physics_process(dt: float) -> void:
 		if not paused and not _pos_active() and not computer_os.visible:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_sync_pos_ui()
-	if not network.is_guest():
+	if not network.is_guest() and (not service or (service.opened_today and not service.past_closing())):
 		art.daylight.advance(dt)
 	var axis := Vector2.ZERO
 	if not paused and not computer_os.visible and not _pos_active():
@@ -695,6 +700,55 @@ func _autosave(dt: float) -> void:
 	if save_now or autosave_left <= 0.0:
 		save_business()
 
+func _mark_work(key: int) -> void:
+	if service and actor.station > 0:
+		claims[key] = {"station":actor.station, "left":CLAIM_SECONDS}
+		_show_claims()
+
+func _clear_claim(key: int) -> void:
+	if claims.erase(key):
+		_show_claims()
+
+func _tick_claims(dt: float) -> void:
+	if claims.is_empty():
+		return
+	for key in claims.keys():
+		claims[key].left -= dt
+		if claims[key].left <= 0.0:
+			claims.erase(key)
+	if claims.size() != claim_badges.size():
+		_show_claims()
+
+func release_claims(station: int) -> void:
+	for key in claims.keys():
+		if claims[key].station == station:
+			claims.erase(key)
+	_show_claims()
+
+func _show_claims() -> void:
+	for key in claim_badges.keys():
+		if not claims.has(key) or not is_instance_valid(claim_badges[key]):
+			if is_instance_valid(claim_badges[key]):
+				claim_badges[key].queue_free()
+			claim_badges.erase(key)
+	for key in claims:
+		var badge: Label3D = claim_badges.get(key)
+		if not badge:
+			var parent: Node3D = stations.grill if key < 0 else find_dish(key)
+			if not parent:
+				continue
+			var at := Vector3(0,0.23,0)
+			if key < 0:
+				at = GRILL_SPOTS[-key-1] + Vector3(0,0.08,-0.26)
+			badge = art.sign_text(parent,at,"",0.0025,Color("fff1d6"))
+			badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			badge.shaded = false
+			badge.outline_size = 18
+			claim_badges[key] = badge
+		var station: int = claims[key].station
+		badge.text = str(station)
+		badge.outline_modulate = Color(network.APRONS[station-1])
+
 func _act(action: String) -> void:
 	save_now = true
 	if action=="place":
@@ -707,15 +761,19 @@ func _act(action: String) -> void:
 	elif prep_ball and hand=="":
 		if action=="lift_dough" and prep_ball.remaining<=0.0:
 			var folds := prep_ball.folds
+			_clear_claim(hit.collider.get_meta("id"))
 			hit.collider.remove_from_group("dishes")
 			hit.collider.queue_free()
 			_set_hand("mix",folds)
-		elif action=="knead":
+		elif action=="knead" and prep_ball.remaining<=0.0 and prep_ball.folds < PrepDough.FOLDS:
 			prep_ball.knead()
+			_mark_work(hit.collider.get_meta("id"))
 		elif action=="stretch" and prep_ball.folds==PrepDough.FOLDS and prep_ball.remaining<=0.0:
+			_clear_claim(hit.collider.get_meta("id"))
 			_stretch()
 	elif action=="flip" and _cooking_action()=="flip":
 		_aimed_grill_slot().flip(actor.view.global_transform)
+		_mark_work(-grill_index(hit)-1)
 	elif action=="wash" and _tag()=="sink" and hand=="" and dishwash.needs_scrub() and dishwash.remaining<=0.0:
 		dishwash.scrub()
 	elif action=="wash_all" and _tag()=="sink" and hand=="" and dishwash.needs_scrub():
@@ -938,8 +996,16 @@ func _place() -> void:
 		if _waiting_table(table_number)==null:
 			_tell(service.refuse_meal_reason(table_number))
 			return
+		# Even bare pickups leave a real plate for the first washing lesson.
+		if service.day == 1 and hand == "cooked":
+			if not service.take_plate():
+				_tell("教学送餐需要净盘 · 请先洗盘或取盘")
+				return
+			hand = "meal"
 	var at := _drop_point(placing)
 	var body := spawn_dish(at+Vector3.UP*_item_lift(hand),hand,next_dish_id,actor.dough_folds,actor.stock)
+	if hand == "mix":
+		_mark_work(next_dish_id)
 	next_dish_id += 1
 	body.rotation.y = angle if placing else 0.0
 	if meal and table_number and not carried_served:
@@ -1179,14 +1245,17 @@ func _use() -> void:
 				return
 			if not slot.bread and hand=="raw":
 				slot.put(art.roti(stations.grill))
+				_mark_work(-grill_index(hit)-1)
 				_set_hand("")
 			elif slot.ruined:
 				lost += 1
 				slot.clear()
+				_clear_claim(-grill_index(hit)-1)
 				_tell("焦饼已丢弃。铁板可以继续使用。")
 			elif slot.bread and hand in ["","plate"]:
 				if slot.cooked(READY):
 					slot.clear()
+					_clear_claim(-grill_index(hit)-1)
 					carried_served = false
 					_set_hand("meal" if hand=="plate" else "cooked")
 					_tell("")
@@ -1435,12 +1504,16 @@ func _summary_continue() -> void:
 		network.close()
 		get_tree().reload_current_scene()
 		return
+	var staff_count := service.staff.hired.size()
 	service.start_next_day()
 	summary_panel.hide()
 	save_business()
 	if not paused:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	announce("第 %d 天开档 · 先看看面料够不够，再翻 BUKA 开门。" % service.day)
+	if service.staff.hired.size() < staff_count:
+		announce("预留进货款后余额不足 · 未续聘全部员工")
+	else:
+		announce("第 %d 天开档 · 先看看面料够不够，再翻 BUKA 开门。" % service.day)
 
 # ---- the host's business save ----
 
@@ -1460,13 +1533,16 @@ func capture_state(live := false) -> Dictionary:
 	var grill := []
 	for slot in grill_slots:
 		grill.append(slot.capture(live))
-	return {"version":SAVE_VERSION,"clock":art.daylight.minutes,
+	var state := {"version":SAVE_VERSION,"clock":art.daylight.minutes,
 		"player":{"pos":player.position,"yaw":player.rotation.y,"pitch":cam.rotation.x,"vertical":player.velocity.y},
 		"workers":_workers().map(_worker_state),
 		"next_id":next_dish_id,"portions":portions,"lost":lost,"delivered":delivered,"dishes":dishes,
 		"grill":grill,
 		"sink":dishwash.capture(),
 		"service":service.capture(live) if service else {}}
+	if live and not claims.is_empty():
+		state["claims"] = claims.duplicate(true)
+	return state
 
 func apply_shared(state: Dictionary, animate_dt := 0.0) -> void:
 	art.daylight.set_minutes(state.clock)
@@ -1475,6 +1551,8 @@ func apply_shared(state: Dictionary, animate_dt := 0.0) -> void:
 	lost = state.lost
 	delivered = state.delivered
 	sync_dishes(state.dishes)
+	claims = state.get("claims", {}).duplicate(true)
+	_show_claims()
 	# Version 2 saves with a round pan restore their roti in the centre slot.
 	var pans: Array = state.grill if state.grill is Array else [state.grill]
 	for i in range(grill_slots.size()):
@@ -1506,6 +1584,8 @@ func restore_state(state: Dictionary) -> void:
 		other.stock = theirs.get("stock",0)
 		other.carried_served = theirs.get("served",false)
 		other.token = theirs.get("token","")
+	if service:
+		service.recover_shift()
 	if service and service.is_sale_active():
 		var owner: int = service.sale_owner_station()
 		if owner > 1 or (owner == service.NPC_CASHIER_STATION and not service.staff.hired.has("cashier")):

@@ -64,6 +64,10 @@ func run():
 		await cashier_checks()
 	elif "--computer" in OS.get_cmdline_user_args():
 		await computer_checks()
+	elif "--economy" in OS.get_cmdline_user_args():
+		await economy_checks()
+	elif "--rush" in OS.get_cmdline_user_args():
+		await rush_checks()
 	else:
 		await full_days()
 	finish()
@@ -215,8 +219,10 @@ func griddle_and_ticket_checks() -> void:
 		shop.network._apply_action({"station":w.station,"action":"flip","view":view,"tag":"grill","id":0,"grill_slot":index,"hand":"","free":false,"yaw":0.0})
 		w.peer = 0
 	check(a.flipping and b.flipping and a.tool.visible and b.tool.visible,"stations 2 and 4 can flip separate roti simultaneously")
+	check(shop.claims[-1].station == 2 and shop.claims[-2].station == 4,"friends can take over both host griddle claims")
 	await bot.frames(15)
 	var snapshot: Dictionary = shop.network._snapshot()
+	check(snapshot.claims[-1].station == 2 and not shop.capture_state().has("claims"),"claims replicate without persisting across restart")
 	check(snapshot.grill[0].has("stroke") and snapshot.grill[1].has("stroke"),"network snapshot carries both live flip poses")
 	shop.save_business()
 	var saved: Dictionary = shop.read_save()
@@ -228,6 +234,12 @@ func griddle_and_ticket_checks() -> void:
 	check_griddle(saved.grill)
 	check(visible_tickets()==words,"all papers and their clip order survive save and resume")
 	shop.apply_shared(snapshot,0.075)
+	check(shop.claim_badges[-2].text == "4" and shop.claim_badges[-2].outline_modulate == Color(shop.network.APRONS[3]),"snapshot shows apron colour and station on the correct griddle slot")
+	shop.network.stations[0].peer = 101
+	shop.network._peer_left(101)
+	check(not shop.claims.has(-1) and shop.claims.has(-2),"disconnect clears only the departed station's claim")
+	shop._tick_claims(shop.CLAIM_SECONDS)
+	check(shop.claim_badges.is_empty() and shop.claims.is_empty(),"soft claims expire without clearing the food")
 	a = shop.grill_slots[0]
 	b = shop.grill_slots[1]
 	check(a.flipping and b.flipping and a.bread.transform==snapshot.grill[0].stroke.bread and b.tool.global_transform.is_equal_approx(snapshot.grill[1].stroke.tool),"shared state restores independent live bread and tool transforms")
@@ -253,6 +265,14 @@ func griddle_and_ticket_checks() -> void:
 	shop.network._avatar(4,running,"",0,0.075)
 	var avatar = shop.network.avatars[4]
 	check(avatar.player.speed_scale>1.5 and avatar.position.y>0.33,"friend avatar shows sprint cadence and jump height from pose updates")
+	shop._set_hand("mix")
+	await bot.stand(Vector3(1.75,0.87,-1.55),bot.PREP_SPOTS[0])
+	await bot.press()
+	var dough = bot.dishes("mix")[0]
+	var id: int = dough.get_meta("id")
+	check(shop.claims[id].station == 1,"placing dough marks the worktop portion")
+	shop.staff_interact(shop.network.stations[1],dough,"knead")
+	check(shop.claims[id].station == 3 and dough.get_node("Item/Dough").folds == 1,"a teammate can knead and take over the dough")
 	s.closed = true
 	await bot.press(KEY_SPACE)
 	check(shop.player.is_on_floor() and not shop.jump_requested,"summary ignores Space")
@@ -405,8 +425,12 @@ func full_days():
 	await bot.run_until(func(): return s.bowl_stock > 0,500)
 	check(s.bowl_stock == s.CRATE_PORTIONS and bot.dishes("crate").is_empty(),"crate emptied into bowl")
 	# Day 1 receives guests from both main street and side street.
-	var seen := {"main":false,"side":false}
+	var seen := {"main":false,"side":false,"overlap":false,"wash":false}
 	await bot.run_until(func():
+		if s.clipped_orders.size() == 2 and shop.grill_slots.filter(func(slot): return slot.bread != null).size() == 2:
+			seen.overlap = s.objective().contains("两张")
+		if shop.dishwash.has_plate and s.objective().contains("水槽"):
+			seen.wash = true
 		for g in s.guests:
 			if g.entry == "main":
 				seen.main = true
@@ -414,6 +438,7 @@ func full_days():
 				seen.side = true
 		return s.closed,90000)
 	check(seen.main and seen.side,"diners arrived from both main street and side street")
+	check(seen.overlap and seen.wash and shop.dishwash.washed > 0,"guided wash and two tickets cooking on separate griddle slots in tutorial")
 	await finish_day_one()
 	# Day 2: carry-over stock, players choose when to stop.
 	var wallet: int = s.wallet_sen
@@ -470,11 +495,13 @@ func computer_checks():
 	await bot.frames(65)
 	movement.pressed = false
 	Input.parse_input_event(movement)
-	check(shop.art.daylight.minutes > before_clock and shop.player.position.distance_to(before) < 0.02,"the shift advances while the computer user stays put")
+	check(shop.art.daylight.minutes == before_clock and shop.player.position.distance_to(before) < 0.02,"before BUKA both clock and computer user stay put")
 	await mouse_click(app.app_buttons.staff)
 	check(app.screen == "staff" and app.hire_buttons.cashier.disabled,"desktop icons respond to the mouse and day one staff is locked")
 	await mouse_click(app.close_button)
 	check(not app.visible and s.computer_owner == 0,"close button releases the terminal")
+	s.paid_today = s.TUTORIAL_GUESTS
+	shop.dishwash.washed = 1
 	s._close_day()
 	shop._summary_continue()
 	s.wallet_sen = 5000
@@ -620,6 +647,139 @@ func computer_checks():
 	check(s.cart.is_empty() and s.staff.hired.is_empty() and s.plate_capacity == s.PLATE_COUNT and not s.awning_open,"a version 2 save without terminal data gets the defaults")
 	check(s.delivery.in_transit() == 2 and s.delivery.transit_orders()[0].items.crate == 2,"a partially unloaded legacy shipment restores as dough-mix cargo")
 
+func rush_checks():
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	var s = shop.service
+	s.day = 2
+	# With one clean diner at a time we should still visit the whole room.
+	var before: Dictionary = shop.capture_state()
+	var rotation := []
+	for i in range(9):
+		s._spawn()
+		var guest = s.guests.back()
+		guest.path.clear()
+		s._tick_guest(guest,0.0)
+		rotation.append(guest.table)
+		s.guests.erase(guest)
+		guest.queue_free()
+		if i == 3:
+			shop.restore_state(shop.capture_state())
+	check(rotation == [1,2,3,4,5,6,7,8,1],"base rotation visits all eight seats, including after restoring")
+	shop.restore_state(before)
+	s.bowl_stock = 3
+	s.wallet_sen = 1120 + s.AWNING_PRICE_SEN
+	s.opening_wallet_sen = s.wallet_sen
+	s._buy_awning()
+	var tables := {}
+	var peak := {"tickets":0,"slots":0}
+	var done: bool = await bot.run_until(func():
+		for g in s.guests:
+			if g.table > 0:
+				tables[g.table] = true
+		peak.tickets = maxi(peak.tickets,s.clipped_orders.size())
+		peak.slots = maxi(peak.slots,shop.grill_slots.filter(func(slot): return slot.bread != null).size())
+		return s.closed or s.bankrupt,45000)
+	check(done and s.closed and s.paid_today == 18 and s.walked_out == 0 and shop.lost == 0,"solo all-day shift: %d paid, %d walked, %d burnt" % [s.paid_today,s.walked_out,shop.lost])
+	check(tables.size() == 11 and peak.tickets >= 2 and peak.slots >= 2,"expanded shift used %d tables, peak %d tickets and %d pans" % [tables.size(),peak.tickets,peak.slots])
+
+func economy_checks():
+	shop.start.pressed.emit()
+	await bot.frames(3)
+	var s = shop.service
+	var app = shop.computer_os
+	var initial: Dictionary = shop.capture_state()
+	initial.clock = 22*60+30
+	shop.restore_state(initial)
+	check(shop.art.daylight.minutes == s.OPEN_MINUTE,"old unopened shift can still start after timeout")
+	check(await bot.open_computer(),"open terminal for plate-only order")
+	await bot.click(app.app_buttons.shop)
+	for i in range(6):
+		await bot.click(app.add_buttons.plates)
+	await bot.click(app.checkout)
+	check(s.wallet_sen == 1000 and s.cart.plates == 6 and app.status.text.contains("预留"),"first plate-only checkout protects the restock fund")
+	s.pour_crate(6,true)
+	await bot.click(app.checkout)
+	check(s.wallet_sen == 400 and s.delivery.in_transit() == 1,"plate-only order succeeds with premade dough in bowl")
+	await bot.press(KEY_ESCAPE)
+	await bot.frames(1300)
+	check(not s.bankrupt and not bot.dishes("plates").is_empty() and shop.art.daylight.minutes == s.OPEN_MINUTE,"plate delivery before BUKA does not bankrupt a stocked shop")
+	shop.restore_state(initial)
+	s.day = 2
+	s.wallet_sen = 1120
+	s.bowl_stock = 3
+	check(await bot.open_computer(),"open terminal for day-two wages")
+	await bot.click(app.app_buttons.staff)
+	for role in s.STAFF_WAGES:
+		await bot.click(app.hire_buttons[role])
+	await bot.click(app.desktop)
+	await bot.click(app.app_buttons.shop)
+	await bot.click(app.add_buttons.premade)
+	await bot.click(app.checkout)
+	check(s.wallet_sen == 1120 and s.wages_due() == 550 and app.status.text.contains("工资") and s.delivery.in_transit() == 0,"dual hire protects wages from premade checkout")
+	await bot.press(KEY_ESCAPE)
+	s._set_staff("cashier",false)
+	s.wallet_sen = s.AWNING_PRICE_SEN + 549
+	check(s._buy_awning().contains("工资") and not s.awning_open,"firing a cashier cannot free wages for the awning")
+	s.wallet_sen = 1120
+	s._close_day()
+	check(s.wallet_sen == 570 and s.wages_sen == 550,"short shift pays both commitments exactly once")
+	s.start_next_day()
+	s.bowl_stock = 0
+	s.wallet_sen = 480
+	s._close_day()
+	s.start_next_day()
+	check(s.wages_due() == 0 and s.staff.hired.is_empty(),"unaffordable automatic renewal stops")
+	shop.restore_state(initial)
+	s.day = 2
+	s.wallet_sen = 720
+	check(s._set_staff("cashier",true).contains("预留") and s.staff.hired.is_empty(),"hiring must leave the food reserve when empty")
+	s._change_cart("premade",1)
+	s._checkout(s.cart_revision)
+	check(s.wallet_sen == 0 and not s.out_of_business(),"premade shipment keeps an empty till solvent")
+	check(s._set_staff("dishwasher",true).contains("不够") and s.wages_due() == 0,"buying first cannot overcommit payroll either")
+	s._close_day()
+	var frozen: Dictionary = s.delivery.capture()
+	s.tick(60.0)
+	check(s.delivery.capture() == frozen and s.summary.transit == 1,"closing freezes the paid shipment")
+	s.start_next_day()
+	await bot.frames(1300)
+	check(not bot.dishes("premade").is_empty() and not s.bankrupt,"premade delivery resumes the next day")
+	shop.restore_state(initial)
+	s.day = 2
+	s.wallet_sen = s.AWNING_PRICE_SEN
+	check(s._buy_awning().contains("预留") and not s.awning_open,"awning cannot consume the last restock fund")
+	s.wallet_sen = 400
+	s.delivery.order([{"sku":"plates","units":1,"order":1}])
+	check(s.out_of_business(),"plate cargo alone cannot feed a guest")
+	s.opened_today = true
+	s.day = 1
+	s.paid_today = 3
+	shop.dishwash.put_plate()
+	s._close_day()
+	check(not s.closed,"even three paid guests still need one wash")
+	shop.dishwash.scrub_complete()
+	check(s.tutorial_complete(),"gesture scrub completes the washing lesson")
+	shop.restore_state(initial)
+	var legacy: Dictionary = shop.capture_state()
+	legacy.service.opened = true
+	legacy.service.closed = true
+	legacy.service.spawned = 1
+	legacy.service.paid = 1
+	legacy.service.computer.ledger = [{"day":1}]
+	legacy.sink.erase("washed")
+	legacy.service.erase("last_table")
+	shop.restore_state(legacy)
+	check(not s.closed and s.paid_today == 1 and s.ledger.is_empty() and s.objective().contains("BUKA"),"old early summary resumes without a duplicate ledger entry")
+	legacy.service.day = 2
+	legacy.service.closed = false
+	legacy.service.wallet = 400
+	legacy.service.bowl = 3
+	legacy.service.computer.wage_commitments = {"cashier":true,"dishwasher":true}
+	shop.restore_state(legacy)
+	s._close_day()
+	check(s.wallet_sen >= 0 and s.wallet_sen + s.wages_sen == 400,"legacy overcommitted payroll cannot make closing cash negative")
+
 func limits():
 	shop.start.pressed.emit()
 	await bot.frames(3)
@@ -628,6 +788,10 @@ func limits():
 	await bot.press()
 	await bot.press()
 	check(s.open and shop.notice.contains("刚被翻过"),"a second press right after a flip does not flip the sign back")
+	var opened_at: float = shop.art.daylight.minutes
+	for i in range(6):
+		await bot.press(KEY_T)
+	check(s.open and shop.art.daylight.minutes-opened_at < 1.0,"six T presses cannot skip an open business day")
 	await bot.frames(100)
 	await bot.press()
 	check(not s.open,"after the pause the sign flips again")

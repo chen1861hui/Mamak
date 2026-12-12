@@ -89,6 +89,11 @@ func exercise():
 		scene.practice.pressed.emit()
 	# Let the Windows mouse-capture event settle before aiming the test camera.
 	for i in range(30): await physics_frame
+	var preview_start: float = scene.art.daylight.minutes
+	await use_key(KEY_T)
+	var preview_enabled := not order_run and OS.has_feature("editor")
+	check(absf(scene.art.daylight.minutes-preview_start-(60.0 if preview_enabled else 0.0)) < 0.2,"T previews an hour only in editor practice")
+	scene.art.daylight.set_minutes(preview_start)
 	if "--frontage" in OS.get_cmdline_user_args():
 		# Stand on the public edge of the forecourt looking through the front bays.
 		scene.player.position = Vector3(6.7,0.87,8.70)
@@ -100,11 +105,12 @@ func exercise():
 		quit(int(failed))
 		return
 	if order_run:
-		scene.service.target_guests = 1
 		await stock_up()
 		for i in range(900):
 			if guest() and guest().stage==Stage.GREETING: break
 			await physics_frame
+		await use_key(KEY_E)
+		check(not scene.service.open and scene.service.spawned == 1,"TUTUP pauses tutorial after first arrival")
 		scene.player.position = Layout.TABLES[1].stand
 		await aim(Layout.TABLES[1].seat + Vector3(0,1.02,0))
 		check(scene._tag()=="guest","customer target at table 01")
@@ -240,7 +246,7 @@ func exercise():
 		check(clock.sun.light_energy<afternoon_sun*0.1 and clock.tubes[1].light_energy>afternoon_tube,"night work lights")
 		var before = clock.minutes
 		await use_key(KEY_T)
-		check(is_equal_approx(clock.minutes,before+60),"clock hour preview via T")
+		check(is_equal_approx(clock.minutes,before+(60 if preview_enabled else 0)),"clock hour preview via T")
 		scene.set_physics_process(true)
 	if "--bare" in OS.get_cmdline_user_args() or "--plate-later" in OS.get_cmdline_user_args():
 		await use_key(KEY_E)
@@ -467,7 +473,7 @@ func finish_order(bare := false):
 	if "--cashier-photo" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
 		check(root.get_texture().get_image().save_jpg(OS.get_environment("MAMAK_SHOTS").path_join("checkout.jpg"),0.93)==OK,"cashier view captured")
-	check(not is_instance_valid(dish) if bare else dish.get_meta("item")=="dirty","table retains only a dirty plate that was actually used")
+	check(is_instance_valid(dish) and dish.get_meta("item")=="dirty" and scene.service.plate_stock == scene.Service.PLATE_COUNT-1,"tutorial always leaves a dirty plate, including bare pickup")
 	# Open POS in gesture mode, test mouse-button change tray + over-change correction + exact confirm.
 	await use_key(KEY_E)
 	check(scene.service.is_sale_active() and scene.pos_ui.is_open(),"pressing E on till opens POS overlay")
@@ -493,8 +499,15 @@ func finish_order(bare := false):
 	await use_key(KEY_E)
 	check(scene.service.revenue_sen==200,"pressing till again after sale takes nothing")
 	for i in range(600):
-		if scene.service.closed: break
+		if scene.service.guests.is_empty(): break
 		await physics_frame
-	check(scene.service.closed and scene.art.daylight.clock_text()=="22:00","first shift closes after payment")
+	scene.service._close_day()
+	scene.service.start_next_day()
+	check(scene.service.guests.is_empty() and not scene.service.closed and scene.service.day == 1,"one payment cannot finish day one")
 	check(scene.service.wallet_sen==scene.Service.START_WALLET_SEN-scene.Service.CRATE_PRICE_SEN+200,"cash box = start - crate + one roti")
-	check(scene.summary_panel.visible and scene.summary_text.text.contains("RM 2.00"),"closing count shown")
+	check(not scene.summary_panel.visible and scene.service.objective().contains("BUKA"),"reopening prompt replaces early summary")
+	scene.art.daylight.set_minutes(22*60+30)
+	scene.player.position = Layout.SIGN_STAND
+	await aim(scene.service.sign_board.global_position)
+	await use_key(KEY_E)
+	check(scene.service.open and scene.service.day == 1,"tutorial can resume after 22:00")
