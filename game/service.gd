@@ -630,7 +630,7 @@ func _summary() -> Dictionary:
 	return {"day":day,"served":paid_today,"walked_out":walked_out,"revenue":revenue_sen,"spend":spend_sen,"wallet":wallet_sen,
 		"bowl":bowl_stock,"crate_portions":crates,"transit":delivery.in_transit(),"lost":shop.lost-lost_at_open,
 		"leftovers":shop.leftover_food(),"dirty":table_dirty,
-		"clean_plates":plate_stock,"dirty_plates":shop.dirty_plate_count(),"wages":wages_sen}
+		"clean_plates":plate_stock,"racked":shop.dishwash.racked,"dirty_plates":shop.dirty_plate_count(),"wages":wages_sen}
 
 func start_next_day() -> void:
 	if not closed or bankrupt:

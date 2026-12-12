@@ -788,7 +788,7 @@ func _build_across_side_street_row(parent: Node3D, m: Mats, cfg: Dictionary) -> 
 	row.name = "AcrossSideStreetRow"
 	parent.add_child(row)
 
-	var x_face: float = cfg.side_kerb_x + cfg.side_street_width + 1.45 # ~21.0 m (matches layout-v3.md x=20.2..21.2!)
+	var x_face: float = cfg.side_kerb_x + cfg.side_street_width + 2.3
 	var depth := 7.0
 	var unit_len := 5.8
 	var gf_h := 3.35
@@ -846,7 +846,7 @@ func _build_across_main_street_row(parent: Node3D, m: Mats, cfg: Dictionary) -> 
 	row.name = "AcrossMainStreetRow"
 	parent.add_child(row)
 
-	var z_face: float = cfg.main_kerb_z + cfg.main_street_width + 1.6 # ~19.4 m
+	var z_face: float = cfg.main_kerb_z + cfg.main_street_width + 2.4
 	var concrete_aged := _concrete_aged_mat(m, 7.2)
 	var plaster_alt := _plaster_alt_mat(m, 7.2)
 	var roof_red := m.solid_mat("roof_terracotta", Color("8f4536"), 0.05, 0.72)
@@ -874,8 +874,8 @@ func _build_across_main_street_row(parent: Node3D, m: Mats, cfg: Dictionary) -> 
 		var eave := m.box(row, Vector3(cx, 7.55, z_face + 1.4), Vector3(6.04, 0.16, 3.4), roof_red)
 		eave.rotation.x = 0.22
 
-	# Continue main-street shophouse rows east across the side street (flush with x_east = 21.0)
-	var x_east: float = cfg.side_kerb_x + cfg.side_street_width + 1.45
+	# Continue main-street shophouse rows east across the side street (aligned with opposite pavement)
+	var x_east: float = cfg.side_kerb_x + cfg.side_street_width + 2.3
 	for j in range(4):
 		var ex := x_east + 3.0 + j * 6.0
 		var wm := plaster_alt if j % 2 == 0 else concrete_aged
@@ -980,7 +980,10 @@ func _build_service_lane_backdrop(parent: Node3D, m: Mats, cfg: Dictionary) -> v
 	m.box(alley, Vector3(2.55, 1.55, cfg.unit_back_z - 0.13), Vector3(0.42, 0.56, 0.16), meter_box, false)
 
 	# Overhead pipe-bridge & shadowed corrugated bend closing the far west end of the service lane
-	# (Delivery lorry spawns at x = -22.0, so pipe-bridge at x = -34 and closing wall at x = -46 stay 100% clear!)
+	# The supplier reverses through the loading shutter below the pipe bridge.
+	var door := m.box(alley, Vector3(-36, 1.6, -6.2), Vector3(0.15, 3.2, 6.2), shutter)
+	door.name = "LoadingShutter"
+	m.box(alley, Vector3(-36, 5.3, -6.2), Vector3(0.35, 4.2, 6.2), concrete_aged)
 	m.box(alley, Vector3(-34.0, 4.35, -6.2), Vector3(1.1, 0.28, 6.2), dark_metal, false)
 	m.cyl(alley, Vector3(-34.0, 4.62, -6.2), 0.11, 6.2, steel_mat, -1.0, 10, false).rotation.x = PI * 0.5
 	m.box(alley, Vector3(-46.5, 3.7, -6.2), Vector3(2.6, 7.4, 6.6), concrete_aged, false)
@@ -1137,8 +1140,14 @@ func _build_street_extensions_and_closures(parent: Node3D, m: Mats, cfg: Diction
 	var st_glow := SurfaceTool.new()
 	st_glow.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	var z_main_opp: float = cfg.main_kerb_z + cfg.main_street_width + 1.6 # 19.4
-	var x_side_opp: float = cfg.side_kerb_x + cfg.side_street_width + 1.45 # 21.0
+	var z_main_opp: float = cfg.main_kerb_z + cfg.main_street_width + 2.4
+	var x_side_opp: float = cfg.side_kerb_x + cfg.side_street_width + 2.3
+
+	# Wrap the T junctions with a second staggered layer of low-rise blocks.
+	# All four runs join beyond the bends and extend below the asphalt.
+	for side in [-1.0, 1.0]:
+		_st_box_cw(st_solid, Vector3(side * 73, 5, 0), Vector3(4, 11, 155), Color("b6b8b2"))
+		_st_box_cw(st_solid, Vector3(0, 5, side * 76), Vector3(148, 11, 4), Color("c8c2b6"))
 
 	# --- A. Continuous shophouse row extensions along all 4 street legs ---
 	# 1. West Main Street North (continuing NeighbourRow from x=-36.0 to -54.0, facing +Z)

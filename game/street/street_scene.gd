@@ -28,8 +28,8 @@ const Layout = preload("res://layout_v3.gd")
 @export var kerb_height := 0.14
 @export var corner_kerb_radius := 1.65
 
-@export var main_street_width := 9.2
-@export var side_street_width := 8.9
+@export var main_street_width := Layout.MAIN_FAR - Layout.MAIN_KERB_Z
+@export var side_street_width := Layout.SIDE_FAR - Layout.SIDE_KERB_X
 @export var service_lane_z_min := Layout.SERVICE_LANE_Z_MIN
 @export var service_lane_z_max := Layout.SERVICE_LANE_Z_MAX
 
@@ -91,7 +91,7 @@ func build(daylight_node: Node3D = null) -> void:
 	var cfg := get_config()
 	arch.build_all(self, mats, cfg)
 	props.build_all(self, mats, cfg)
-	_build_playable_bounds(cfg)
+	_build_playable_bounds()
 	if daylight_node != null and "listeners" in daylight_node:
 		daylight_node.listeners.append(Callable(self, "_on_daylight_changed"))
 		_on_daylight_changed(daylight_node.minutes, 0.5)
@@ -99,52 +99,22 @@ func build(daylight_node: Node3D = null) -> void:
 		set_time_of_day(19.0 * 60.0)
 
 
-func _build_playable_bounds(cfg: Dictionary) -> void:
-	# Invisible StaticBody3D perimeter walls (no mesh, collision layer 1) enclosing the
-	# playable footprint: shop interior, five-foot way, awning expansion, kerb strips,
-	# and service lane behind the shop. Inner faces sit PLAYER_RADIUS (0.29 m) beyond
-	# Layout.PLAYER_* so the CharacterBody3D center stops cleanly right at the kerb line.
+func _build_playable_bounds() -> void:
 	var bounds := Node3D.new()
 	bounds.name = "PlayableBounds"
 	add_child(bounds)
-
-	const PLAYER_RADIUS := 0.29
-	const WALL_H := 3.60
-	const WALL_Y := WALL_H * 0.5
-	const THICK := 0.40
-
-	var x_west_in := Layout.PLAYER_X_MIN - PLAYER_RADIUS  # -5.94 (player center min -5.65)
-	var x_east_in := Layout.PLAYER_X_MAX + PLAYER_RADIUS  # +10.95 (player center max +10.66, side kerb 10.65)
-	var z_north_in := Layout.PLAYER_Z_MIN - PLAYER_RADIUS # -7.49 (player center min -7.20, service lane)
-	var z_south_in := Layout.PLAYER_Z_MAX + PLAYER_RADIUS # +8.90 (player center max +8.61, main kerb 8.60)
-
-	var span_x := (x_east_in + THICK) - (x_west_in - THICK)
-	var mid_x := (x_west_in + x_east_in) * 0.5
-	var span_z := (z_south_in + THICK) - (z_north_in - THICK)
-	var mid_z := (z_north_in + z_south_in) * 0.5
-
-	# Main street kerb (+Z)
-	_add_invisible_wall(bounds, "BoundMainKerb", Vector3(mid_x, WALL_Y, z_south_in + THICK * 0.5), Vector3(span_x, WALL_H, THICK))
-	# Side street kerb (+X)
-	_add_invisible_wall(bounds, "BoundSideKerb", Vector3(x_east_in + THICK * 0.5, WALL_Y, mid_z), Vector3(THICK, WALL_H, span_z))
-	# West neighbour boundary (-X: seals front five-foot way & service lane past party wall)
-	_add_invisible_wall(bounds, "BoundWestEdge", Vector3(x_west_in - THICK * 0.5, WALL_Y, mid_z), Vector3(THICK, WALL_H, span_z))
-	# North service-lane boundary (-Z: keeps players behind shop/crates, out of far alley edge)
-	_add_invisible_wall(bounds, "BoundServiceLaneNorth", Vector3(mid_x, WALL_Y, z_north_in - THICK * 0.5), Vector3(span_x, WALL_H, THICK))
-
-	# SE corner 45-deg chamfer hugging the rounded corner kerb arc (radius 1.65 m)
-	var r: float = float(cfg.corner_kerb_radius)
-	var cx: float = float(cfg.side_kerb_x) - r
-	var cz: float = float(cfg.main_kerb_z) - r
-	var diag_offset := r + (x_east_in - float(cfg.side_kerb_x)) + THICK * 0.5
-	var inv_sqrt2 := 0.70710678
-	_add_invisible_wall(
-		bounds,
-		"BoundCornerKerb",
-		Vector3(cx + diag_offset * inv_sqrt2, WALL_Y, cz + diag_offset * inv_sqrt2),
-		Vector3(3.2, WALL_H, THICK),
-		PI * 0.25
-	)
+	var outer := Rect2(Layout.PLAYER_X_MIN, Layout.PLAYER_Z_MIN,
+		Layout.PLAYER_X_MAX - Layout.PLAYER_X_MIN, Layout.PLAYER_Z_MAX - Layout.PLAYER_Z_MIN).grow(Layout.PLAYER_RADIUS)
+	var mid := outer.get_center()
+	for side in [-1.0, 1.0]:
+		var x: float = mid.x + side * (outer.size.x + 0.4) * 0.5
+		var z: float = mid.y + side * (outer.size.y + 0.4) * 0.5
+		_add_invisible_wall(bounds, "West" if side < 0 else "East", Vector3(x, 1.8, mid.y), Vector3(0.4, 3.6, outer.size.y + 1))
+		_add_invisible_wall(bounds, "North" if side < 0 else "South", Vector3(mid.x, 1.8, z), Vector3(outer.size.x + 1, 3.6, 0.4))
+	for key in Layout.STREET_BLOCKS:
+		var box: Rect2 = Layout.STREET_BLOCKS[key].grow(-Layout.PLAYER_RADIUS)
+		var c := box.get_center()
+		_add_invisible_wall(bounds, key, Vector3(c.x, 1.8, c.y), Vector3(box.size.x, 3.6, box.size.y))
 
 
 func _add_invisible_wall(parent: Node3D, wall_name: String, pos: Vector3, size: Vector3, rot_y := 0.0) -> StaticBody3D:
@@ -211,9 +181,18 @@ func _physics_process(delta: float) -> void:
 	if p != null:
 		if not p.is_physics_processing():
 			return
-		if "paused" in p and p.paused:
+		if "paused" in p and p.paused and not ("network" in p and p.network.active):
 			return
-	props.tick(delta)
+	var occupied := 0
+	if p and "player" in p and p.player:
+		occupied = props.crossings_at(p.player.global_position)
+		if p.network.is_guest():
+			occupied |= p.network.host_crossings
+		elif p.network.active:
+			for worker in p.network.stations:
+				if worker.peer:
+					occupied |= props.crossings_at(worker.view.global_position)
+	props.tick(delta, occupied)
 
 
 func set_time_of_day(minutes: float) -> void:

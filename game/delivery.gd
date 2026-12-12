@@ -26,6 +26,7 @@ var cargo: Array = []
 var unloaded := 0
 var spot := DROP_SPOTS[0]
 var truck := Node3D.new()
+var shutter: Node3D
 var bed_crates: Array[Node3D] = []
 var abang
 var abang_crate: Node3D
@@ -34,6 +35,7 @@ func build(owner_service, shop_art) -> void:
 	service = owner_service
 	art = shop_art
 	add_child(truck)
+	shutter = art.street.get_node("Architecture/ServiceLaneBackdrop/LoadingShutter")
 	var cab_paint: Material = art.material("2f5d86",0.2,0.45)
 	var chassis: Material = art.material("2a2c2b",0.3,0.6)
 	var glass: Material = art.material("1c2a30",0.4,0.12)
@@ -165,10 +167,14 @@ func _pose() -> void:
 	truck.visible = state in [State.DRIVE_IN, State.UNLOAD, State.DRIVE_OUT]
 	abang.visible = state == State.UNLOAD
 	var x := STOP_X
+	# The lane is a dead end. Reverse into the screened loading bay instead
+	# of driving through the far pavement and disappearing inside a shop.
+	var drive_t := clampf(t / DRIVE_TIME, 0, 1)
 	if state == State.DRIVE_IN:
-		x = lerpf(-FAR_X,STOP_X,ease(clampf(t/DRIVE_TIME,0,1),0.4))
+		x = lerpf(-FAR_X, STOP_X, smoothstep(0, 1, drive_t))
 	elif state == State.DRIVE_OUT:
-		x = lerpf(STOP_X,FAR_X,ease(clampf(t/DRIVE_TIME,0,1),2.2))
+		x = lerpf(STOP_X, -FAR_X, smoothstep(0, 1, drive_t))
+	shutter.position.y = 1.6 + (3.2 * smoothstep(-FAR_X, -38.5, x) if truck.visible else 0.0)
 	truck.position = Vector3(x,0,LANE_Z)
 	if state != State.UNLOAD:
 		for crate in bed_crates:

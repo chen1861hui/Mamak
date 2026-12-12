@@ -19,10 +19,12 @@ Concept reference: `art-direction/concepts/round2/v3-busy-24-hour-mamak-{a-corne
 | Front five-foot way (kaki lima) | `-6.00 .. +8.10` | `+6.48 .. +8.48` (2.0 m) | `0.00` | Covered by ground-floor overhang; hosts Table 07 |
 | Right five-foot way (kaki lima) | `+6.00 .. +8.10` (2.1 m) | `-3.20 .. +8.48` | `0.00` | Wraps corner to main street; hosts Table 08 |
 | Awning expansion area (locked) | `+8.10 .. +10.50` (2.4 m) | `-2.20 .. +6.40` (8.6 m) | `0.00` | Under side-street striped awning; hosts locked Tables 09–11 |
-| Main street kerb & road | `-22.0 .. +22.0` | Kerb `z = +8.60`; road `+8.60 .. +17.00` | `-0.10` | Zebra crossing near corner (`x = +7.0 .. +10.5`); opposite row at `z = +18.2` |
-| Side street kerb & road | Kerb `x = +10.65`; road `+10.65 .. +19.00` | `-10.0 .. +17.0` | `-0.10` | Opposite row (`KEDAI TELEFON`, `DOBI`, `BAKERI`) at `x = +20.2` |
-| Service lane (behind shop) | `-18.0 .. +10.65` | `-8.60 .. -3.20` (5.4 m) | `-0.04` | Lorry drives along `z = -6.20`; opposite alley wall at `z = -9.20` |
-| Player walkable bounds | `-5.65 .. +11.10` | `-7.20 .. +9.25` | `0.00` | Covers interior, staff aisle, five-foot way, expansion, service lane, and kerb strips (out of traffic) |
+| Main street kerb & road | `-30.0 .. +10.65` | Road `+8.60 .. +17.80` | `-0.14` | Raised zebra at x = 7.85. Opposite walk to z = 19.35 |
+| Side street kerb & road | Road `+10.65 .. +19.55` | `-33.0 .. +8.60` | `-0.14` | Raised zebra at z = 5.80. Opposite walk to x = 20.95 |
+| Service lane (behind shop) | `-30.0 .. +10.65` | `-7.45 .. -3.48` | `-0.04` | Back door joins the side walk via the lane |
+| Neighbour walks | Main `-30 .. -6`, side `8.50 .. 10.65` | Main `6.88 .. 8.60`, side to `-33` | `0.00` | Walk past the pharmacy, grocer, laundrette and bakery |
+
+The player envelope runs from (-30, -33) to (20.95, 19.35) in XZ. The solid blocks in `Layout.STREET_BLOCKS` exclude the buildings, junction and roads except for two 2.30 m wide crossing corridors. Vehicles yield from both directions when anyone steps onto the tactile paving. A vehicle already on the stripes clears them before players can step off the kerb. The headless layout regression checks the street shell at half-degree intervals from 11 viewpoints and both eye heights.
 
 ## Doors & Clear Openings
 
@@ -35,7 +37,7 @@ Concept reference: `art-direction/concepts/round2/v3-busy-24-hour-mamak-{a-corne
 
 | Tag | Name / Role | Position `(x, y, z)` | Size `(x, y, z)` | Rotation Y | Notes |
 | --- | --- | --- | --- | --- | --- |
-| `ground` | Floor, streets, service lane | `(0.0, -0.1, 1.5)` | `(46.0, 0.2, 34.0)` | `0` | Accepts crate placement |
+| `ground` | Floor, streets, service lane | `(-5.0, -0.1, -7.0)` | `(56.0, 0.2, 56.0)` | `0` | Accepts crate placement |
 | `wall` | Back wall (left of back door) | `(-0.725, 1.65, -3.12)` | `(10.55, 3.30, 0.16)` | `0` | Spans `x = -6.00 .. +4.55` |
 | `wall` | Back wall (right of back door) | `(5.875, 1.65, -3.12)` | `(0.25, 3.30, 0.16)` | `0` | Spans `x = +5.75 .. +6.00` |
 | `wall` | Left solid party wall | `(-6.00, 1.65, 1.68)` | `(0.24, 3.30, 9.76)` | `0` | Inner face `x = -5.88` |
@@ -52,7 +54,9 @@ Concept reference: `art-direction/concepts/round2/v3-busy-24-hour-mamak-{a-corne
 | `bowl` | Dough bowl (child of `prep`) | `(2.65, 1.08, 0.26)` | `(0.43, 0.17, 0.43)` | `PI` | Holds poured dough portions |
 | `bottle` | Oil bottles ×2 (children of `prep`) | `(1.65/1.40, 1.16, 0.35)` | `(0.11, 0.32, 0.11)` | `PI` | Counter props |
 | `computer` | Purchase terminal | `(-3.90, 1.02, -2.74)` | `(0.66, 0.56, 0.40)` | `0` | Desk base `(-3.90, 0, -2.72)` |
-| `sink` | Dishwashing sink | `(3.90, 0.45, -2.75)` | `(0.92, 0.90, 0.58)` | `0` | Back-right kitchen wall |
+| `sink` | Stainless double sink | `(3.46, 0.45, -2.69)` | `(1.86, 0.90, 0.68)` | `0` | Centre wash basin, one plate at a time |
+| `tub` | Dirty bus tub | `(4.06, 0.91, -2.66)` | `(0.54, 0.08, 0.49)` | `0` | Six waiting plates nested in the right basin |
+| `rack` | Drying rack | `(2.85, 1.06, -2.66)` | `(0.54, 0.38, 0.46)` | `0` | Six upright slots on the left drainboard |
 | `fixture` | Drinks bar (teh tarik prop) | `(-4.48, 0.49, 0.85)` | `(0.70, 0.98, 1.85)` | `0` | Left wall counter row |
 | `fixture` | Curry display cabinet (prop) | `(-4.48, 0.49, 2.85)` | `(0.70, 0.98, 1.95)` | `0` | Left wall counter row |
 | `till` | BAYAR checkout counter | `(-4.48, 0.49, 4.75)` | `(1.30, 0.98, 0.70)` | `PI/2` | `BAYAR` faces `+X`; `RESIT`/keys face `-X` (`x = -5.35`) |
@@ -83,4 +87,4 @@ All tables have collider size `(1.30, 0.80, 0.85)` and two stools at local `x = 
 - **Main-street arrivals**: spawn `(0.15, 0, 10.60)` → `(0.15, 0, 6.90)` → lobby `(-0.35, 0, 5.65)`.
 - **Side-street arrivals**: spawn `(12.20, 0, 6.45)` → `(7.80, 0, 6.45)` → `(7.80, 0, 5.65)` → lobby `(5.45, 0, 5.65)`.
 - **BAYAR queue**: first spot `(-3.55, 0, 4.75)` facing `-X`, stepping `+0.75 m` in `+X` per waiting diner; exit straight out main street via `(-3.55, 0, 6.90)` → `(-3.55, 0, 10.60)`.
-- **Service-lane delivery**: lorry drives along `z = -6.20` from `x = -22.0` to `STOP_X = +6.20` (and exits to `+22.0`); abang steps off at `(5.20, 0, -5.30)` and drops crates outside the back door at `z = -4.05 / -4.75`, `x = 3.75 .. 6.55`.
+- **Service-lane delivery**: lorry drives along `z = -6.20` from behind the shutter at `x = -42.0` to `STOP_X = +6.20` and reverses into the same bay; abang steps off at `(5.20, 0, -5.30)` and drops crates outside the back door at `z = -4.05 / -4.75`, `x = 3.75 .. 6.55`.

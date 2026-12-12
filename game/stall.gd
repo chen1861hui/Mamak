@@ -132,7 +132,7 @@ func _ready() -> void:
 			tables[int(child.get_meta("table_number"))] = child
 	add_child(player)
 	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.29
+	capsule.radius = Layout.PLAYER_RADIUS
 	capsule.height = BODY_HEIGHT
 	var shape := CollisionShape3D.new()
 	shape.shape = capsule
@@ -576,7 +576,8 @@ func _physics_process(dt: float) -> void:
 	network.tick(dt)
 	for dough in get_tree().get_nodes_in_group("working_dough"):
 		dough.advance(dt)
-	dishwash.advance(dt)
+	if not network.is_guest():
+		dishwash.advance(dt)
 	tip_left = maxf(0,tip_left-dt)
 	if service and not network.is_guest():
 		var was_over := _summary_active()
@@ -649,7 +650,17 @@ func _move_player(dt: float, axis: Vector2, wants_sprint: bool) -> void:
 		vertical = JUMP_SPEED
 	jump_requested = false
 	player.velocity = Vector3(direction.x*speed,vertical,direction.z*speed)
+	var before := player.position
 	player.move_and_slide()
+	var traffic = art.street.props
+	if before.z <= Layout.MAIN_KERB_Z + 0.001 and player.position.z > Layout.MAIN_KERB_Z and traffic.crossing_busy(traffic.MAIN):
+		player.position.z = Layout.MAIN_KERB_Z
+	elif before.z >= Layout.MAIN_FAR - 0.001 and player.position.z < Layout.MAIN_FAR and traffic.crossing_busy(traffic.MAIN):
+		player.position.z = Layout.MAIN_FAR
+	if before.x <= Layout.SIDE_KERB_X + 0.001 and player.position.x > Layout.SIDE_KERB_X and traffic.crossing_busy(traffic.SIDE):
+		player.position.x = Layout.SIDE_KERB_X
+	elif before.x >= Layout.SIDE_FAR - 0.001 and player.position.x < Layout.SIDE_FAR and traffic.crossing_busy(traffic.SIDE):
+		player.position.x = Layout.SIDE_FAR
 	player.position.x = clampf(player.position.x,Layout.PLAYER_X_MIN,Layout.PLAYER_X_MAX)
 	player.position.z = clampf(player.position.z,Layout.PLAYER_Z_MIN,Layout.PLAYER_Z_MAX)
 
@@ -1059,7 +1070,7 @@ func show_stack(count: int) -> void:
 	dishwash.show_stack(count)
 
 func dirty_plate_count() -> int:
-	var count := 0
+	var count := dishwash.queued
 	if service and service.staff.worker.hand == "dirty":
 		count += 1
 	if dishwash.has_plate and dishwash.scrubs < Dishwash.SCRUBS:
@@ -1101,7 +1112,7 @@ func _tutorial(action: String) -> String:
 		"knead": return "按住左键向上推、拉回再松手，揉面三次。" if gestures else "按 E 推压回折。等面团回弹后继续，共三次。"
 		"stretch": return "按住左键横划，把揉好的面团甩开。" if gestures else "再按一次 E，把揉好的面团甩开。"
 		"flip": return "按住左键向上划，翻到另一面。" if gestures else "按 E 翻面，煎到两面金黄。"
-		"wash": return "按住左键左右来回擦洗三次，松手洗净，再按 E 取出。" if gestures else "按 E 擦洗盘子，等一下再按，共三次，洗净后按 E 取出。"
+		"wash": return "按住左键来回擦洗三次" if gestures else "按 E 擦洗三次"
 		"placement": return "瞄准空位，R 旋转，左键放下，F 取消。"
 	return ""
 
@@ -1207,22 +1218,18 @@ func _use() -> void:
 				_set_hand("meal")
 			elif hand=="dirty":
 				_tell("脏盘子不能放回盘叠，先拿到水槽洗干净。")
-		"sink":
-			if hand=="dirty":
-				if dishwash.has_plate:
-					_tell("水槽里已经有盘子了，先洗完拿出来。")
-				else:
-					dishwash.put_plate()
+		"sink", "tub", "rack":
+			if hand=="dirty" and _tag()!="rack":
+				if dishwash.put_plate():
 					_set_hand("")
-			elif hand=="":
-				if dishwash.is_clean():
-					dishwash.take_plate()
+				else:
+					_tell("脏盘筐已满")
+			elif hand=="" and (_tag()=="rack" or (_tag()=="sink" and not dishwash.has_plate)):
+				if dishwash.take_plate():
 					carried_served = false
 					_set_hand("plate")
-				elif not dishwash.has_plate:
-					_tell("拿脏盘子到这里按 E 洗。")
 			elif hand=="plate":
-				_tell("这个盘子已经是干净的。")
+				_tell("拿回盘叠按 E 还盘")
 		"table":
 			if hand in ["plate","meal","cooked"]:
 				_place()
@@ -1309,23 +1316,26 @@ func _update_hud() -> void:
 					action = "%s · 盘叠 %d 个" % ["E 拿盘" if hand=="" else "E 装盘", service.plate_stock]
 				else:
 					action = "盘叠空了 · 去水槽洗盘"
-		"sink":
-			if dishwash.has_plate:
-				if dishwash.scrubs < Dishwash.SCRUBS:
-					var shown := mini(Dishwash.SCRUBS, dishwash.scrubs + scrub_turns) if drag_action=="wash" else dishwash.scrubs
-					action = "洗盘 %d / %d" % [shown, Dishwash.SCRUBS]
-				elif dishwash.remaining > 0.0:
-					action = "冲洗中…"
-				elif hand=="":
-					action = "E 取出干净盘子"
-				else:
-					action = "水槽里有干净盘子 · 空手按 E 取出"
-			elif hand=="dirty":
-				action = "E 把脏盘子放进水槽"
-			elif hand=="plate":
-				action = "这个盘子已经干净了"
+		"sink", "tub", "rack":
+			if hand=="plate":
+				action = "拿回盘叠按 E 还盘"
+			elif hand=="dirty" and _tag()!="rack":
+				action = "E 放脏盘 · %d/6" % dishwash.queued if dishwash.can_drop() else "脏盘筐已满"
+			elif _tag()=="rack":
+				action = "E 取净盘 · %d/6" % dishwash.racked if hand=="" and dishwash.racked else "沥水架 · %d/6" % dishwash.racked
+			elif _tag()=="tub":
+				action = "脏盘筐 · %d/6" % dishwash.queued
+			elif dishwash.needs_scrub():
+				var shown := mini(Dishwash.SCRUBS, dishwash.scrubs + scrub_turns) if drag_action=="wash" else dishwash.scrubs
+				action = "%s %d/3 · 待洗 %d" % ["左右擦洗" if gestures else "E 擦洗", shown, dishwash.queued]
+			elif dishwash.remaining > 0.0:
+				action = "冲洗中…"
+			elif dishwash.has_plate:
+				action = "沥水架已满 · 先取净盘"
+			elif dishwash.racked and hand=="":
+				action = "E 取净盘 · %d/6" % dishwash.racked
 			else:
-				action = "水槽 · 拿脏盘子来洗"
+				action = "水槽 · 放入脏盘"
 		"dish":
 			var target: Node = hit.collider
 			var item: String = target.get_meta("item")
@@ -1407,7 +1417,7 @@ func _show_summary() -> void:
 		lines.append("钱箱 RM %.2f" % (s.wallet/100.0))
 		lines.append("")
 		lines.append("面料：碗里 %d 份　·　箱内 %d 份　·　在途 %d 箱" % [s.bowl,s.crate_portions,s.transit])
-		lines.append("餐盘：盘叠干净 %d 个　·　待洗脏盘 %d 个" % [s.get("clean_plates",service.plate_stock),s.get("dirty_plates",0)])
+		lines.append("餐盘：盘叠干净 %d 个　·　沥水架 %d 个　·　待洗脏盘 %d 个" % [s.get("clean_plates",service.plate_stock),s.get("racked",0),s.get("dirty_plates",0)])
 		lines.append("报废 %d 份　·　台面剩余食物 %d 件　·　桌上待收餐具 %d 个" % [s.lost,s.leftovers,s.dirty])
 		lines.append("冷藏检查：面料和 roti 可常温存放，今天无需收入冰箱。")
 		summary_text.text = "\n".join(lines)
@@ -1473,8 +1483,7 @@ func apply_shared(state: Dictionary, animate_dt := 0.0) -> void:
 		if pan.get("bread",false) and not slot.bread:
 			slot.put(art.roti(stations.grill))
 		slot.apply(pan,READY)
-	if state.has("sink"):
-		dishwash.apply(state.sink)
+	dishwash.apply(state.get("sink", {}))
 	if service and not state.service.is_empty():
 		service.apply(state.service,animate_dt)
 

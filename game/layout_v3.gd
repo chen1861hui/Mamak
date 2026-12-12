@@ -30,18 +30,38 @@ const SIDE_KERB_X := 10.65
 const SERVICE_LANE_Z_MIN := -8.60
 const SERVICE_LANE_Z_MAX := -3.20
 
-# Player walkable bounds (five-foot way + service lane + kerb strip, out of traffic)
-# Matches the inner faces of the PlayableBounds StaticBody3D perimeter walls minus capsule radius (0.29 m).
-const PLAYER_X_MIN := -5.65
-const PLAYER_X_MAX := 10.66
-const PLAYER_Z_MIN := -7.20
-const PLAYER_Z_MAX := 8.61
+# Player centre limits. Each exclusion is inset by the capsule radius to
+# produce the actual solid box. Network checks use those same rounded corners.
+const PLAYER_RADIUS := 0.29
+const PLAYER_X_MIN := -30.0
+const PLAYER_X_MAX := 20.95
+const PLAYER_Z_MIN := -33.0
+const PLAYER_Z_MAX := 19.35
+const MAIN_FAR := MAIN_KERB_Z + 9.2
+const SIDE_FAR := SIDE_KERB_X + 8.9
+const MAIN_CROSS := 7.85
+const SIDE_CROSS := 5.80
+const CROSS_HALF := 1.15
+const LANE_LIMIT := -7.45
+const STREET_BLOCKS := {
+	"NeighbourUnits": Rect2(-32, -3.48, 26.30, 10.36),
+	"RearBlock": Rect2(-32, -35, 40.50, 35 + LANE_LIMIT),
+	"MainWest": Rect2(-32, MAIN_KERB_Z, 32 + MAIN_CROSS - CROSS_HALF, MAIN_FAR - MAIN_KERB_Z),
+	"MainEast": Rect2(MAIN_CROSS + CROSS_HALF, MAIN_KERB_Z, 14, MAIN_FAR - MAIN_KERB_Z),
+	"SideNorth": Rect2(SIDE_KERB_X, -35, SIDE_FAR - SIDE_KERB_X, 35 + SIDE_CROSS - CROSS_HALF),
+	"SideSouth": Rect2(SIDE_KERB_X, SIDE_CROSS + CROSS_HALF, SIDE_FAR - SIDE_KERB_X, 14),
+	"Corner": Rect2(9.75, 7.70, 3, 3),
+}
 
-# Network validation bounds (slightly wider than player bounds)
-const VALID_X_MIN := -6.20
-const VALID_X_MAX := 11.20
-const VALID_Z_MIN := -7.80
-const VALID_Z_MAX := 9.20
+static func valid_street_position(p: Vector3, tolerance := 0.04) -> bool:
+	if p.x < PLAYER_X_MIN - tolerance or p.x > PLAYER_X_MAX + tolerance or p.z < PLAYER_Z_MIN - tolerance or p.z > PLAYER_Z_MAX + tolerance:
+		return false
+	var point := Vector2(p.x, p.z)
+	for rect: Rect2 in STREET_BLOCKS.values():
+		var box := rect.grow(-PLAYER_RADIUS)
+		if point.distance_to(point.clamp(box.position, box.end)) < PLAYER_RADIUS - tolerance:
+			return false
+	return true
 
 # Left-side staff aisle & stations (party wall inner face at x = -5.88)
 const STAFF_AISLE_X := -5.35
@@ -83,7 +103,7 @@ const NEIGHBOURS := [
 # Service-lane delivery route (lorry drives behind the shop, drops outside back door)
 const DELIVERY_LANE_Z := -6.20
 const DELIVERY_STOP_X := 6.20
-const DELIVERY_FAR_X := 22.0
+const DELIVERY_FAR_X := 42.0
 const DELIVERY_TAIL := Vector3(5.20, 0.0, -5.30)
 const DELIVERY_DROP_SPOTS := [
 	Vector3(5.15, 0.0, -4.05), Vector3(4.45, 0.0, -4.05), Vector3(5.85, 0.0, -4.05),

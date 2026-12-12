@@ -24,6 +24,7 @@ var queued_actions: Array[Dictionary] = []
 var cadence := 0.0
 # What the last snapshot said every station holds (friends only; used by HUD/QA).
 var hands_seen: Array = []
+var host_crossings := 0
 var avatars := {}
 var lobby := VBoxContainer.new()
 var address := LineEdit.new()
@@ -243,7 +244,7 @@ func shop_full() -> void:
 
 func _valid_pose(view: Transform3D) -> bool:
 	# The camera reaches roughly 2 m at the top of a jump.
-	return view.is_finite() and view.origin.x>=Layout.VALID_X_MIN and view.origin.x<=Layout.VALID_X_MAX and view.origin.z>=Layout.VALID_Z_MIN and view.origin.z<=Layout.VALID_Z_MAX and view.origin.y>0.4 and view.origin.y<2.5 and absf(view.basis.determinant()-1.0)<0.02
+	return view.is_finite() and Layout.valid_street_position(view.origin) and view.origin.y>0.4 and view.origin.y<2.5 and absf(view.basis.determinant()-1.0)<0.02
 
 @rpc("any_peer","call_remote","unreliable_ordered",1)
 func worker_pose(view: Transform3D) -> void:
@@ -426,6 +427,8 @@ func _snapshot() -> Dictionary:
 		data.workers[w.station-1].erase("token")
 	data["views"] = views
 	data["online"] = online
+	data["crossings"] = shop.art.street.props.crossing_mask
+	data["traffic"] = shop.art.street.props.traffic_state()
 	data.erase("player")
 	return data
 
@@ -461,6 +464,8 @@ func _unpack_world(station: int, size: int, packed: PackedByteArray) -> void:
 
 func _apply_world(data: Dictionary) -> void:
 	shop.apply_shared(data,SNAP_INTERVAL)
+	host_crossings = data.get("crossings", 0)
+	shop.art.street.props.apply_traffic(data.get("traffic", []))
 	var mine: Dictionary = data.workers[my_station-1]
 	hands_seen = data.workers.map(func(w): return w.hand)
 	var shown := []

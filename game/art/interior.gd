@@ -253,7 +253,8 @@ static func wall_finishes(art, room: Node3D, frame: Material) -> void:
 	mount(room,RAIL.instantiate(),Vector3(.25,1.88,-2.98))
 	mount(room,preload("res://art/props/masala_shelf.glb").instantiate(),Vector3(.25,1.26,-2.87))
 	mount(room,FAN_EXHAUST.instantiate(),Vector3(.25,2.68,-3.018))
-	mount(room,SINK_PIPE.instantiate(),Vector3(3.87,0.0,-2.73))
+	for x in [3.46, 4.06]:
+		mount(room,SINK_PIPE.instantiate(),Vector3(x,0.0,-2.66))
 	mount(room,SINK_RACK.instantiate(),Vector3(3.90,1.56,-2.975))
 	mount(room,preload("res://art/props/pelita_shelf.glb").instantiate(),Vector3(5.78,1.96,-.65),-PI/2)
 	mount(room,CALENDAR.instantiate(),Vector3(-3.72,1.84,-3.011))
