@@ -85,7 +85,7 @@ func _build_ui() -> void:
 	add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.add_child(panel)
-	panel.custom_minimum_size = Vector2(540, 0)
+	panel.custom_minimum_size = Vector2(460, 0)
 
 	var frame := StyleBoxFlat.new()
 	frame.bg_color = Color(0.055, 0.125, 0.11, 0.96)
@@ -102,8 +102,8 @@ func _build_ui() -> void:
 	# Header + queue
 	var hdr_row := HBoxContainer.new()
 	root_col.add_child(hdr_row)
-	_style_label(hdr_row, header_title, 22, Color("fbe7ba"))
-	header_title.text = "BAYAR · 收银台 POS"
+	_style_label(hdr_row, header_title, 21, Color("fbe7ba"))
+	header_title.text = "BAYAR · 收银"
 	header_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_label(hdr_row, queue_label, 15, Color("b9dec4"))
 	queue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -139,8 +139,8 @@ func _build_ui() -> void:
 	# Cash change tray
 	root_col.add_child(cash_box)
 	cash_box.add_theme_constant_override("separation", 8)
-	_style_label(cash_box, change_summary, 18, Color("fff6d6"))
-	_style_label(cash_box, feedback_label, 16, Color("f2c14e"))
+	_style_label(cash_box, change_summary, 17, Color("fff6d6"))
+	_style_label(cash_box, feedback_label, 19, Color("f2c14e"))
 	feedback_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	var grid := GridContainer.new()
@@ -162,9 +162,9 @@ func _build_ui() -> void:
 	var cash_actions := HBoxContainer.new()
 	cash_actions.add_theme_constant_override("separation", 8)
 	cash_box.add_child(cash_actions)
-	undo_button.text = "撤回 [BS]"
-	clear_button.text = "清零 [C]"
-	confirm_button.text = "确认结账 [E]"
+	undo_button.text = "撤 [BS]"
+	clear_button.text = "清 [C]"
+	confirm_button.text = "确认 [E]"
 	cancel_button.text = "取消 [Esc]"
 	_style_button(undo_button, Color("485652"), 15)
 	_style_button(clear_button, Color("5a4c3e"), 15)
@@ -197,7 +197,7 @@ func _build_ui() -> void:
 	var ew_actions := HBoxContainer.new()
 	ew_actions.add_theme_constant_override("separation", 8)
 	ewallet_box.add_child(ew_actions)
-	scan_button.text = "扫码收款 · 立即入账 [E]"
+	scan_button.text = "扫码 [E]"
 	scan_button.custom_minimum_size.y = 48
 	scan_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_style_button(scan_button, Color("c42865"), 18)
@@ -228,33 +228,23 @@ func sync(service, local_station: int, gestures: bool, tip_text: String) -> bool
 	if not visible:
 		show()
 
-	# Queue info
+	# Queue count only (compact)
 	var waiting: int = service.waiting_at_till_count()
-	var next_names := PackedStringArray()
-	var front_uid := int(sale.get("guest_uid", -1))
-	for qg in service.till_queue():
-		if qg.uid == front_uid:
-			continue
-		next_names.append("#%03d(%02d桌)" % [qg.number, qg.table])
-		if next_names.size() >= 3:
-			break
-	if next_names.is_empty():
-		queue_label.text = "排队 %d 人" % waiting
-	else:
-		queue_label.text = "排队 %d 人 · 下一位：%s" % [waiting, "、".join(next_names)]
+	queue_label.text = "排队 %d" % waiting
 
 	# Bill card
-	bill_header.text = "单号 #%03d　·　%02d 桌" % [int(sale.get("ticket_no", 0)), int(sale.get("table", 0))]
+	bill_header.text = "#%03d · %02d桌" % [int(sale.get("ticket_no", 0)), int(sale.get("table", 0))]
 	var item_lines := PackedStringArray()
 	for it in sale.get("items", []):
-		item_lines.append("%s ×%d　　RM %.2f" % [str(it.name), int(it.qty), int(it.unit_sen) * int(it.qty) / 100.0])
+		item_lines.append("%s ×%d  RM %.2f" % [str(it.name), int(it.qty), int(it.unit_sen) * int(it.qty) / 100.0])
 	items_label.text = "\n".join(item_lines)
 	var total_sen := int(sale.get("total_sen", Service.PRICE_SEN))
-	total_label.text = "应收 Total　　RM %.2f" % (total_sen / 100.0)
+	total_label.text = "应收 RM %.2f" % (total_sen / 100.0)
 
 	var is_cash := current_method == "cash"
 	cash_box.visible = is_cash
 	ewallet_box.visible = not is_cash
+	method_label.visible = is_cash
 	timer_row.visible = is_cash and float(sale.get("time_limit", 0.0)) > 0.0
 
 	if is_cash:
@@ -262,20 +252,22 @@ func sync(service, local_station: int, gestures: bool, tip_text: String) -> bool
 		var due := int(sale.get("change_due_sen", 0))
 		var given := int(sale.get("change_given_sen", 0))
 		var diff := given - due
-		method_label.text = "现金付款 (Cash)　·　客人递来 RM %.2f" % (tendered / 100.0)
-		change_summary.text = "应找 Change: RM %.2f　｜　已选: RM %.2f" % [due / 100.0, given / 100.0]
-		feedback_label.text = str(sale.get("feedback", ""))
+		method_label.text = "现金 · 实收 RM %.2f" % (tendered / 100.0)
+		change_summary.text = "应找 RM %.2f  |  已选 RM %.2f" % [due / 100.0, given / 100.0]
 		if diff == 0:
+			feedback_label.text = "✓ 找零正好 · 点确认" if gestures else "✓ 找零正好 · E 确认"
 			feedback_label.add_theme_color_override("font_color", Color("57d176"))
 		elif diff > 0:
+			feedback_label.text = "多找 RM %.2f · 撤回/清零" % (diff / 100.0)
 			feedback_label.add_theme_color_override("font_color", Color("f2685b"))
 		else:
+			feedback_label.text = "还差 RM %.2f" % (-diff / 100.0)
 			feedback_label.add_theme_color_override("font_color", Color("f2c14e"))
 		var limit := float(sale.get("time_limit", Service.SALE_TIME_LIMIT))
 		var rem := maxf(0.0, limit - float(sale.get("elapsed", 0.0)))
 		timer_bar.max_value = limit
 		timer_bar.value = rem
-		timer_label.text = "剩余 %ds" % ceili(rem)
+		timer_label.text = "%ds" % ceili(rem)
 		if rem <= 5.0:
 			timer_fill.bg_color = Color("e04c3e")
 		elif rem <= 10.0:
@@ -286,14 +278,13 @@ func sync(service, local_station: int, gestures: bool, tip_text: String) -> bool
 			var denom: int = Service.CHANGE_DENOMS[i]
 			var btn: Button = denom_buttons[denom]
 			btn.text = ("RM %.2f" % (denom / 100.0)) if gestures else ("[%d] RM %.2f" % [i + 1, denom / 100.0])
-		confirm_button.text = "确认结账" if gestures else "确认结账 [E]"
-		undo_button.text = "撤回" if gestures else "撤回 [BS]"
-		clear_button.text = "清零" if gestures else "清零 [C]"
+		confirm_button.text = "确认" if gestures else "确认 [E]"
+		undo_button.text = "撤回" if gestures else "撤 [BS]"
+		clear_button.text = "清零" if gestures else "清 [C]"
 		cancel_button.text = "取消" if gestures else "取消 [Esc]"
 	else:
-		method_label.text = "电子钱包 (DuitNow QR)　·　即时扫码入账"
-		qr_amount_label.text = "DuitNow QR 立牌已就绪\n应收金额：RM %.2f" % (total_sen / 100.0)
-		scan_button.text = "点击扫码收款 · 立即入账" if gestures else "扫码收款 · 立即入账 [E]"
+		qr_amount_label.text = "DuitNow QR\nRM %.2f" % (total_sen / 100.0)
+		scan_button.text = "扫码收款" if gestures else "扫码 [E]"
 		ewallet_cancel_button.text = "取消" if gestures else "取消 [Esc]"
 
 	if tip_text != "":

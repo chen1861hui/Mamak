@@ -408,12 +408,24 @@ func movement_checks() -> void:
 	var config_path := OS.get_temp_dir().path_join("mamak-controls-%d.cfg" % OS.get_process_id())
 	scene.controls_file = config_path
 	scene.bob_toggle.button_pressed = false
+	scene.audio_sliders["Master"].value = 0.65
+	scene.audio_sliders["SFX"].value = 0.50
+	scene.audio_sliders["Ambience"].value = 0.35
 	await walk_distance(false,false)
 	check(not scene.view_bob and scene.bob_offset==Vector2.ZERO,"view bob can be disabled in settings")
+	check(scene.audio.streams.size()==24 and AudioServer.get_bus_index("SFX")>=0 and AudioServer.get_bus_index("Ambience")>=0,"all 24 CC0 audio streams loaded and SFX/Ambience buses created")
+	check(scene.audio.event_counts.get("dough_knead",0)>=3 and scene.audio.event_counts.get("dough_slap",0)>=1 and scene.audio.event_counts.get("sizzle_drop",0)>=1 and scene.audio.event_counts.get("spatula_flip",0)>=1,"practice bench triggers dough knead, slap, sizzle drop and spatula flip audio")
+	scene.art.daylight.set_minutes(16.5*60.0)
+	await physics_frame
+	var day_insects: bool = scene.audio.insects_player.playing
+	scene.art.daylight.set_minutes(21.0*60.0)
+	await physics_frame
+	check(not day_insects and scene.audio.insects_player.playing and scene.audio.tv_player.playing and scene.audio.fan_players[0].playing and scene.audio.traffic_player.playing,"ambience layers run fans, wall TV, street traffic and night insects after dusk")
 	var reopened = load("res://stall.tscn").instantiate()
 	reopened.controls_file = config_path
 	root.add_child(reopened)
 	check(not reopened.view_bob and not reopened.bob_toggle.button_pressed,"view bob setting survives reopening")
+	check(is_equal_approx(reopened.audio.get_bus_volume("Master"),0.65) and is_equal_approx(reopened.audio.get_bus_volume("SFX"),0.50) and is_equal_approx(reopened.audio.get_bus_volume("Ambience"),0.35),"audio volume sliders survive reopening in controls.cfg")
 	reopened.queue_free()
 	DirAccess.remove_absolute(config_path)
 

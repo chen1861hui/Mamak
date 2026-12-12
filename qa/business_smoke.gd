@@ -377,7 +377,7 @@ func finish_day_one():
 	check(s.paid_today == s.TUTORIAL_GUESTS and s.revenue_sen == s.TUTORIAL_GUESTS*s.PRICE_SEN,"three diners each paid exactly once (RM %.2f)" % (s.revenue_sen/100.0))
 	check(s.wallet_sen == s.START_WALLET_SEN - s.spend_sen + s.revenue_sen,"cash box = start − purchases + takings (RM %.2f)" % (s.wallet_sen/100.0))
 	check(s.guests.is_empty() and shop.art.daylight.clock_text() == "22:00","shop empty at 22:00")
-	check(shop.summary_panel.visible and shop.summary_title.text == "第 1 天收档" and shop.summary_text.text.contains("服务客人 3 位") and shop.summary_text.text.contains("盘叠干净") and shop.summary_text.text.contains("沥水架"),"closing count panel")
+	check(shop.summary_panel.visible and shop.summary_title.text == "第 1 天收档" and shop.summary_text.text.contains("服务 3") and shop.summary_text.text.contains("盘叠") and shop.summary_text.text.contains("沥水架"),"closing count panel")
 	var ledger: Dictionary = s.summary
 	check(ledger.bowl + ledger.crate_portions + shop.portions == s.CRATE_PORTIONS*(s.spend_sen/s.CRATE_PRICE_SEN),"every bought portion is either used or still in stock")
 	if "--trace" in OS.get_cmdline_user_args():
@@ -390,6 +390,11 @@ func full_days():
 	await bot.frames(3)
 	var s = shop.service
 	check(s.objective().contains("采购电脑"),"day starts by pointing at the purchase computer")
+	check(shop.objective_label.visible and not shop.objective_collapsed,"day 1 tutorial objective is visible")
+	await bot.press(KEY_TAB)
+	check(shop.objective_collapsed and shop.objective_label.text.contains("目标"),"Tab collapses day 1 objective")
+	await bot.press(KEY_TAB)
+	check(not shop.objective_collapsed,"Tab expands day 1 objective again")
 	check(s.bowl_stock == 0,"dough bowl starts empty")
 	await bot.stand(Vector3(1.75,0.87,-1.55),bot.BOWL)
 	await bot.press()
@@ -421,6 +426,8 @@ func full_days():
 	shop._summary_continue()
 	await bot.frames(2)
 	check(s.day == 2 and not s.closed and shop.art.daylight.clock_text() == "16:30" and s.wallet_sen == wallet and s.bowl_stock == stock,"day 2 opens with yesterday's cash and stock")
+	check(not shop.objective_label.visible,"tutorial objective hidden on day 2")
+	check(shop.audio.event_counts.get("sign_flip", 0) >= 1 and shop.audio.event_counts.get("crate_thud", 0) >= 1 and shop.audio.event_counts.get("ticket_clip", 0) >= 1,"audio manager triggered sign flip, crate thud and ticket clip during day 1")
 	check(not shop.summary_panel.visible,"closing panel dismissed")
 	await bot.run_until(func(): return s.paid_today >= 2,60000)
 	await finish_day_two()
@@ -842,6 +849,7 @@ func plates_and_washing():
 		check(shop.dishwash.scrubs == step_i + 1,"key-mode scrub %d / %d" % [step_i + 1, shop.Dishwash.SCRUBS])
 		await bot.frames(28)
 	check(shop.dishwash.racked == 1 and not shop.dishwash.has_plate,"plate in rack after 3 key scrubs")
+	check(shop.audio.event_counts.get("sink_scrub", 0) >= 3,"sink scrub audio triggered during washing")
 	await bot.press()
 	check(shop.hand == "plate" and not shop.dishwash.has_plate,"E takes out clean plate from sink")
 	await bot.stand(Vector3(-1.5,0.87,-1.55),bot.STACK)
@@ -948,7 +956,7 @@ func patience_checks():
 		await bot.press()
 	var closed_ok: bool = await bot.run_until(func(): return s.closed,40000)
 	check(closed_ok,"day 2 closes cleanly after TUTUP")
-	check(s.summary.get("walked_out",0) >= 1 and shop.summary_text.text.contains("流失 %d 位" % s.summary.walked_out),"closing summary reports 流失 count (%d)" % s.summary.get("walked_out",0))
+	check(s.summary.get("walked_out",0) >= 1 and shop.summary_text.text.contains("流失 %d" % s.summary.walked_out),"closing summary reports 流失 count (%d)" % s.summary.get("walked_out",0))
 
 func route_clear(waypoints: Array, label: String) -> void:
 	var ok := true
@@ -1260,7 +1268,7 @@ func cashier_checks() -> void:
 
 	# 3. Till prompt & HUD report queue size on staff side.
 	await bot.stand(Layout.TILL_STAND, s.till.to_global(Vector3(0, 0.79, 0)))
-	check(shop.prompt.text.contains("排队 3") and shop.status.text.contains("收银排队 3") and shop.goal.text.contains("3"),
+	check(shop.prompt.text.contains("排队 3") and shop.status.text.contains("排队 3") and shop.goal.text.contains("BAYAR 3"),
 		"till prompt and HUD report 3 guests waiting")
 
 	# 4. Two staff pressing at once: only one acquires the till, the other sees "收银中", and guest is charged once.
@@ -1277,8 +1285,8 @@ func cashier_checks() -> void:
 	await bot.frames(1)
 	shop.network._apply_action({"station": friend_w.station, "action": "use", "view": friend_view, "tag": "till", "id": 0, "grill_slot": -1, "hand": "", "free": false, "yaw": 0.0})
 	await bot.frames(1)
-	check(s.is_sale_active() and s.sale_owner_station() == 1 and shop.pos_ui.is_open(),
-		"host acquires till when two staff press at once")
+	check(s.is_sale_active() and s.sale_owner_station() == 1 and shop.pos_ui.is_open() and not shop.hud_root.visible,
+		"host acquires till when two staff press at once and hides outer HUD")
 	check(s.till_prompt(Layout.TILL_STAND, 2).contains("收银中"),
 		"other staff see 收银中 while till is occupied")
 	var steal_res: Dictionary = s.complete_sale(2)
@@ -1431,4 +1439,6 @@ func cashier_checks() -> void:
 		await bot.frames(1)
 	check(s.paid_today == 7 and s.revenue_sen == 1400 and s.qr_flash_left > 0.0 and s.slip_anim_left > 0.0 and g8.stage == Stage.LEAVING,
 		"hired NPC cashier completes e-wallet sale via scan_qr with QR flash, receipt and single charge")
+	check(shop.audio.event_counts.get("pos_beep", 0) >= 1 and shop.audio.event_counts.get("cash_drawer", 0) >= 1 and shop.audio.event_counts.get("coin_change", 0) >= 1 and shop.audio.event_counts.get("receipt_printer", 0) >= 1 and shop.audio.event_counts.get("pos_qr_beep", 0) >= 1 and shop.audio.event_counts.get("terima_kasih", 0) >= 1,
+		"cashier flow triggers POS beep, cash drawer, coin change, receipt printer, QR chime and Terima kasih audio")
 	s.staff.set_hired("cashier", false)

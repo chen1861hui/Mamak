@@ -8,6 +8,7 @@ const Layout = preload("res://layout_v3.gd")
 const GrillSlot = preload("res://grill_slot.gd")
 const PosOverlay = preload("res://ui/pos.gd")
 const ComputerOS = preload("res://ui/computer_os.gd")
+const AudioManager = preload("res://audio/audio_manager.gd")
 const READY := 4.0
 const BURN := 11.0
 const REACH := 3.2
@@ -40,7 +41,7 @@ var prep_ball: PrepDough:
 		if _tag()=="dough":
 			return hit.collider.get_node("Item/Dough")
 		return null
-const ITEM_NAMES := {"":"空手","mix":"面料","raw":"生饼","plate":"空盘","dirty":"脏盘子","meal":"一盘 roti kosong","cooked":"熟饼","crate":"面料箱","premade":"成品面团箱","plates":"盘子箱"}
+const ITEM_NAMES := {"":"","mix":"面团","raw":"生饼","plate":"空盘","dirty":"脏盘","meal":"roti盘","cooked":"熟饼","crate":"面料箱","premade":"成品箱","plates":"盘子箱"}
 var tips := ConfigFile.new()
 var tips_file := "user://kitchen-tips.cfg"
 var tip_key := ""
@@ -54,6 +55,8 @@ var local_worker := Worker.new()
 var actor := local_worker
 var network := preload("res://shift_network.gd").new()
 var computer_os := ComputerOS.new()
+var audio := AudioManager.new()
+var audio_sliders := {}
 var computer_session := 0
 var next_dish_id := 1
 var hand: String:
@@ -93,9 +96,14 @@ var hit: Dictionary:
 var notice := ""
 var notice_time := 0.0
 var canvas := CanvasLayer.new()
+var hud_root := Control.new()
 var status := Label.new()
+var objective_label := Label.new()
+var objective_collapsed := false
 var prompt := Label.new()
+var notice_label := Label.new()
 var meter := ProgressBar.new()
+var meter_fill := StyleBoxFlat.new()
 var goal := Label.new()
 var overlay := ColorRect.new()
 var menu_text := Label.new()
@@ -151,6 +159,8 @@ func _ready() -> void:
 	spatula.visible = false
 	for spot in GRILL_SPOTS:
 		grill_slots.append(GrillSlot.new(spot,art.spatula(self)))
+	add_child(audio)
+	audio.setup(self)
 	_build_hud()
 	canvas.add_child(computer_os)
 	computer_os.command.connect(_computer_command)
@@ -170,39 +180,66 @@ func _label(parent: Control, item: Label, size: int) -> void:
 	item.add_theme_constant_override("shadow_offset_y",2)
 	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+func _save_controls() -> void:
+	if controls_file == "":
+		return
+	var settings := ConfigFile.new()
+	settings.set_value("kitchen", "gestures", gestures)
+	settings.set_value("view", "bob", view_bob)
+	audio.save_settings(settings)
+	settings.save(controls_file)
+
 func _build_hud() -> void:
 	add_child(canvas)
 	var ui := Control.new()
 	canvas.add_child(ui)
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_label(ui,goal,22)
-	goal.position = Vector2(24,19)
-	_label(ui,status,18)
-	status.position = Vector2(25,53)
+	ui.add_child(hud_root)
+	hud_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label(hud_root,goal,20)
+	goal.position = Vector2(20,14)
+	_label(hud_root,status,16)
+	status.position = Vector2(20,42)
+	status.add_theme_color_override("font_color",Color("e4e0c8"))
+	_label(hud_root,objective_label,15)
+	objective_label.position = Vector2(20,66)
+	objective_label.add_theme_color_override("font_color",Color("f5cf79"))
 	var dot := Label.new()
-	_label(ui,dot,20)
+	_label(hud_root,dot,20)
 	dot.text = "·"
 	dot.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	dot.position -= Vector2(3,13)
-	_label(ui,prompt,22)
-	prompt.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	prompt.offset_top = -100
-	prompt.offset_bottom = -50
+	_label(hud_root,prompt,20)
+	prompt.anchor_left = 0.5
+	prompt.anchor_right = 0.5
+	prompt.anchor_top = 0.5
+	prompt.anchor_bottom = 0.5
+	prompt.offset_left = -240
+	prompt.offset_right = 240
+	prompt.offset_top = 24
+	prompt.offset_bottom = 54
 	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ui.add_child(meter)
+	hud_root.add_child(meter)
 	meter.anchor_left = 0.5
 	meter.anchor_right = 0.5
-	meter.anchor_top = 1.0
-	meter.anchor_bottom = 1.0
-	meter.offset_left = -150
-	meter.offset_right = 150
-	meter.offset_top = -48
-	meter.offset_bottom = -37
+	meter.anchor_top = 0.5
+	meter.anchor_bottom = 0.5
+	meter.offset_left = -80
+	meter.offset_right = 80
+	meter.offset_top = 56
+	meter.offset_bottom = 65
 	meter.show_percentage = false
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color("e5b552")
-	meter.add_theme_stylebox_override("fill",fill)
+	meter_fill.bg_color = Color("e5b552")
+	meter_fill.set_corner_radius_all(2)
+	meter.add_theme_stylebox_override("fill",meter_fill)
+	_label(ui,notice_label,18)
+	notice_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	notice_label.offset_top = -62
+	notice_label.offset_bottom = -28
+	notice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	notice_label.add_theme_color_override("font_color",Color("fae19c"))
 	pos_ui = PosOverlay.new()
 	ui.add_child(pos_ui)
 	pos_ui.action_requested.connect(_on_pos_action)
@@ -215,60 +252,84 @@ func _build_hud() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var list := VBoxContainer.new()
 	center.add_child(list)
-	list.add_theme_constant_override("separation",14)
+	list.add_theme_constant_override("separation",12)
 	var title := Label.new()
-	_label(list,title,38)
-	title.text = "Kedai Mamak  /  开档"
-	_label(list,menu_text,20)
-	menu_text.text = "营业日：在后角电脑订面料，等 abang 送到后门，把箱子搬进来倒进面料碗。\n翻 BUKA 挂牌开门，接单、做 roti kosong、送桌，到 BAYAR 收款。\n营业中途退出会自动存档，下次从同一刻继续。\n\nWASD 移动　Shift 冲刺　空格 跳跃　鼠标转头　E 交谈或操作\nF 自由摆放物品　R 旋转　左键确认　Esc 暂停\nT 预览一小时后的光线"
+	_label(list,title,34)
+	title.text = "Kedai Mamak"
+	_label(list,menu_text,17)
+	menu_text.text = "WASD 移动 · Shift 跑 · Space 跳 · E 操作 · F 摆放 · R 旋转 · Q 拿面团 · Tab 目标 · Esc 暂停"
 	var controls := HBoxContainer.new()
 	list.add_child(controls)
-	controls.add_theme_constant_override("separation",20)
+	controls.add_theme_constant_override("separation",18)
 	var mode := OptionButton.new()
 	controls.add_child(mode)
-	mode.add_item("厨房操作　·　按键")
-	mode.add_item("厨房操作　·　鼠标手势")
+	mode.add_item("厨房 · 按键")
+	mode.add_item("厨房 · 手势")
 	var settings := ConfigFile.new()
 	if controls_file!="" and settings.load(controls_file)==OK:
 		gestures = settings.get_value("kitchen","gestures",false) == true
 		view_bob = settings.get_value("view","bob",true) == true
+		audio.load_settings(settings)
 	mode.select(int(gestures))
 	mode.item_selected.connect(func(index: int):
 		gestures = index == 1
-		settings.set_value("kitchen","gestures",gestures)
-		if controls_file!="":
-			settings.save(controls_file))
+		_save_controls())
 	controls.add_child(bob_toggle)
 	bob_toggle.text = "视角晃动"
 	bob_toggle.button_pressed = view_bob
 	bob_toggle.toggled.connect(func(on: bool):
 		view_bob = on
-		settings.set_value("view","bob",on)
-		if controls_file!="":
-			settings.save(controls_file))
+		_save_controls())
+	var audio_row := HBoxContainer.new()
+	list.add_child(audio_row)
+	audio_row.add_theme_constant_override("separation",16)
+	for spec in [["主音量", AudioManager.BUS_MASTER], ["音效", AudioManager.BUS_SFX], ["环境", AudioManager.BUS_AMBIENCE]]:
+		var box := HBoxContainer.new()
+		box.add_theme_constant_override("separation",6)
+		audio_row.add_child(box)
+		var lbl := Label.new()
+		_label(box,lbl,15)
+		lbl.text = spec[0]
+		var slider := HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.custom_minimum_size.x = 96
+		slider.value = audio.get_bus_volume(spec[1])
+		box.add_child(slider)
+		var pct := Label.new()
+		_label(box,pct,14)
+		pct.custom_minimum_size.x = 38
+		pct.text = "%d%%" % roundi(slider.value * 100.0)
+		var bus_name: String = spec[1]
+		slider.value_changed.connect(func(val: float):
+			audio.set_bus_volume(bus_name, val)
+			pct.text = "%d%%" % roundi(val * 100.0)
+			_save_controls())
+		audio_sliders[bus_name] = slider
 	list.add_child(start)
-	start.custom_minimum_size.y = 45
+	start.custom_minimum_size.y = 44
 	start.pressed.connect(_start_shift.bind(true))
 	list.add_child(fresh)
-	fresh.text = "放弃存档 · 重新从第一天开始"
+	fresh.text = "放弃存档 · 重开"
 	fresh.pressed.connect(func():
 		discard_save()
 		network.close()
 		get_tree().reload_current_scene())
 	list.add_child(practice)
-	practice.text = "自由练习 · 铁板"
+	practice.text = "铁板练习"
 	practice.pressed.connect(_start_shift.bind(false))
 	network.build_menu(list)
 	var again := Button.new()
 	list.add_child(again)
-	again.text = "存档并回到开档选择"
+	again.text = "返回主菜单"
 	again.pressed.connect(func():
 		save_business()
 		network.close()
 		get_tree().reload_current_scene())
 	var quit := Button.new()
 	list.add_child(quit)
-	quit.text = "存档并退出"
+	quit.text = "存档退出"
 	quit.pressed.connect(quit_game)
 	_refresh_menu()
 
@@ -300,13 +361,13 @@ func _refresh_menu() -> void:
 	if started:
 		return
 	if saved.is_empty():
-		start.text = "第一天 · 从采购开始营业"
+		start.text = "新店 · 第1天"
 		fresh.hide()
 		if stale_save_notice != "":
 			network.network_status.text = stale_save_notice
 	else:
 		var day_state: Dictionary = saved.service
-		start.text = "继续营业 · 第 %d 天 %s · 钱箱 RM %.2f" % [day_state.day,_clock_label(saved.clock),day_state.wallet/100.0]
+		start.text = "继续营业 · 第%d天 %s · RM %.2f" % [day_state.day,_clock_label(saved.clock),day_state.wallet/100.0]
 		fresh.show()
 	network.set_resume_hint(not saved.is_empty())
 
@@ -334,7 +395,7 @@ func _start_shift(with_order: bool) -> void:
 			restore_state(saved)
 			if not network.active:
 				_stash_friend_stations()
-			announce("已读取存档 · 第 %d 天 %s · 钱箱 RM %.2f" % [service.day,art.daylight.clock_text(),service.wallet_sen/100.0])
+			announce("读档 · 第%d天 %s · RM %.2f" % [service.day,art.daylight.clock_text(),service.wallet_sen/100.0])
 		save_now = true
 	elif not started:
 		player.position = Vector3(0,0.90,-1.45)
@@ -343,9 +404,10 @@ func _start_shift(with_order: bool) -> void:
 		show_stack(Service.PLATE_COUNT)
 	started = true
 	network.show_lobby(false)
-	start.text = "继续本局"
+	start.text = "继续"
 	fresh.hide()
 	practice.hide()
+	audio.reset_baselines()
 	_pause(false)
 
 func _summary_active() -> bool:
@@ -367,7 +429,7 @@ func _sync_pos_ui() -> void:
 			tips.set_value("shown", mode_key, true)
 			if tips_file != "":
 				tips.save(tips_file)
-			pos_tip_text = "收银提示（鼠标）：点击钱箱硬币/纸币凑齐找零，点错可点「撤回」或「清零」，再点「确认结账」；电子钱包直接点「扫码收款」。" if gestures else "收银提示（按键）：按 1–6 从钱箱选找零，Backspace 撤回，C 清零，E 确认结账；电子钱包直接按 E 扫码。"
+			pos_tip_text = "点钱凑找零后点确认；QR 点扫码。" if gestures else "1-6 选找零 · BS 撤 · C 清 · E 确认/扫码"
 		else:
 			pos_tip_text = ""
 	elif not should_show:
@@ -406,7 +468,7 @@ func apply_pos_action(worker, op: String, amount_sen := 0) -> void:
 		"complete_sale":
 			res = service.complete_sale(worker.station)
 		"cancel_sale":
-			res = service.cancel_sale(worker.station, "已取消本次收银。")
+			res = service.cancel_sale(worker.station, "已取消收银")
 		_:
 			return
 	var msg := str(res.get("message", ""))
@@ -438,7 +500,13 @@ func _pause(on: bool) -> void:
 	if on:
 		_set_bob(Vector2.ZERO,0.0)
 		save_business()
+		audio.pause_loops(not network.active)
+		if started and network.active:
+			menu_text.text = "联机营业继续中 · WASD 移动 · E 操作 · F 摆放 · R 旋转 · Q 拿面团 · Tab 目标 · Esc 返回"
+		else:
+			menu_text.text = "WASD 移动 · Shift 跑 · Space 跳 · E 操作 · F 摆放 · R 旋转 · Q 拿面团 · Tab 目标 · Esc 暂停"
 	_sync_pos_ui()
+	hud_root.visible = not (on or _summary_active() or _pos_active() or computer_os.visible)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on or _summary_active() or _pos_active() else Input.MOUSE_MODE_CAPTURED
 
 func quit_game() -> void:
@@ -481,6 +549,7 @@ func _input(event: InputEvent) -> void:
 			KEY_F: pending = "place"
 			KEY_Q: pending = "lift_dough"
 			KEY_R: angle += PI/12
+			KEY_TAB: objective_collapsed = not objective_collapsed
 			KEY_T:
 				if not network.is_guest():
 					art.daylight.set_minutes(art.daylight.minutes + 60.0)
@@ -597,7 +666,7 @@ func _physics_process(dt: float) -> void:
 		_set_bob(Vector2.ZERO,0.0)
 		_show_summary()
 		_update_hud()
-		prompt.text = notice if notice_time > 0.0 else ""
+		audio.tick(dt)
 		notice_time = maxf(0,notice_time-dt)
 		return
 	elif summary_panel.visible:
@@ -638,6 +707,7 @@ func _physics_process(dt: float) -> void:
 	if spatula.visible:
 		spatula.global_transform = GrillSlot.spatula_rest(cam.global_transform)
 	notice_time = maxf(0,notice_time-dt)
+	audio.tick(dt)
 	_update_hud()
 	if computer_os.visible:
 		computer_os.update_display(service,art.daylight.clock_text())
@@ -1109,11 +1179,11 @@ func _tutorial(action: String) -> String:
 	if tip_left<=0.0:
 		return ""
 	match action:
-		"knead": return "按住左键向上推、拉回再松手，揉面三次。" if gestures else "按 E 推压回折。等面团回弹后继续，共三次。"
-		"stretch": return "按住左键横划，把揉好的面团甩开。" if gestures else "再按一次 E，把揉好的面团甩开。"
-		"flip": return "按住左键向上划，翻到另一面。" if gestures else "按 E 翻面，煎到两面金黄。"
-		"wash": return "按住左键来回擦洗三次" if gestures else "按 E 擦洗三次"
-		"placement": return "瞄准空位，R 旋转，左键放下，F 取消。"
+		"knead": return "左键上推拉回松手 ×3" if gestures else "按 E 揉面 ×3"
+		"stretch": return "左键横划甩饼 →" if gestures else "按 E 甩饼"
+		"flip": return "左键上划翻面 ↑" if gestures else "按 E 翻面"
+		"wash": return "左键左右擦洗 ×3" if gestures else "按 E 擦洗 ×3"
+		"placement": return "R 旋转 · 左键放 · F 取消"
 	return ""
 
 func _use() -> void:
@@ -1162,7 +1232,7 @@ func _use() -> void:
 				_tell(message)
 			elif hand=="":
 				if service and not service.take_portion():
-					_tell("面料碗空了。到厨房后角电脑订货，或走后门把面料箱搬来倒入。")
+					_tell("碗空 · 电脑订货或搬箱倒入")
 					return
 				portions += 1
 				var folds := 0
@@ -1183,7 +1253,7 @@ func _use() -> void:
 			elif slot.ruined:
 				lost += 1
 				slot.clear()
-				_tell("焦饼已丢弃。铁板可以继续使用。")
+				_tell("焦饼已丢")
 			elif slot.bread and hand in ["","plate"]:
 				if slot.cooked(READY):
 					slot.clear()
@@ -1191,11 +1261,11 @@ func _use() -> void:
 					_set_hand("meal" if hand=="plate" else "cooked")
 					_tell("")
 				elif hand=="plate":
-					_tell("饼还没熟")
+					_tell("未熟")
 			elif slot.bread and hand=="dirty":
-				_tell("脏盘子不能装餐，先拿到水槽洗干净。")
+				_tell("脏盘需先去水槽洗")
 			elif slot.bread and hand=="raw":
-				_tell("这个位置已有 roti · 瞄准空位下锅")
+				_tell("该位有饼")
 		"stack":
 			if hand=="plates" and service:
 				var message := service.add_plate_delivery(actor.stock)
@@ -1203,7 +1273,7 @@ func _use() -> void:
 				_tell(message)
 			elif hand=="":
 				if service and not service.take_plate():
-					_tell("盘叠空了，去厨房右后角水槽洗脏盘子。")
+					_tell("盘叠空 · 去水槽洗盘")
 					return
 				carried_served = false
 				_set_hand("plate")
@@ -1213,23 +1283,23 @@ func _use() -> void:
 				_set_hand("")
 			elif hand=="cooked":
 				if service and not service.take_plate():
-					_tell("盘叠空了，去厨房右后角水槽洗脏盘子。")
+					_tell("盘叠空 · 去水槽洗盘")
 					return
 				_set_hand("meal")
 			elif hand=="dirty":
-				_tell("脏盘子不能放回盘叠，先拿到水槽洗干净。")
+				_tell("脏盘需先去水槽洗")
 		"sink", "tub", "rack":
 			if hand=="dirty" and _tag()!="rack":
 				if dishwash.put_plate():
 					_set_hand("")
 				else:
-					_tell("脏盘筐已满")
+					_tell("脏盘筐满")
 			elif hand=="" and (_tag()=="rack" or (_tag()=="sink" and not dishwash.has_plate)):
 				if dishwash.take_plate():
 					carried_served = false
 					_set_hand("plate")
 			elif hand=="plate":
-				_tell("拿回盘叠按 E 还盘")
+				_tell("去盘叠按 E 还盘")
 		"table":
 			if hand in ["plate","meal","cooked"]:
 				_place()
@@ -1243,11 +1313,11 @@ func _use() -> void:
 				if body.is_queued_for_deletion():
 					return
 				if body.get_meta("eating",false):
-					_tell("客人正在用餐。")
+					_tell("用餐中")
 					return
 				var item: String = body.get_meta("item")
 				if (hand=="cooked" and item=="dirty") or (hand=="dirty" and item=="cooked"):
-					_tell("脏盘子不能装餐，先拿到水槽洗干净。")
+					_tell("脏盘需先去水槽洗")
 					return
 				if hand=="cooked" and item=="plate":
 					_set_hand("meal")
@@ -1262,118 +1332,243 @@ func _use() -> void:
 				body.remove_from_group("dishes")
 				body.queue_free()
 
+func _short_objective() -> String:
+	if not service or service.closed or service.bankrupt:
+		return ""
+	var urgent = null
+	var rank := {Diner.Stage.PAYMENT:0, Diner.Stage.GREETING:1, Diner.Stage.HEARD:1, Diner.Stage.CARRY_NOTE:2, Diner.Stage.COOKING:3, Diner.Stage.QUEUE:4}
+	for g in service.guests:
+		if rank.has(g.stage) and (urgent == null or rank[g.stage] < rank[urgent.stage] or (rank[g.stage] == rank[urgent.stage] and g.number < urgent.number)):
+			urgent = g
+	if urgent:
+		match urgent.stage:
+			Diner.Stage.PAYMENT:
+				return "BAYAR 收银 (%d)" % maxi(1, service.waiting_at_till_count())
+			Diner.Stage.GREETING:
+				return "%02d桌 · E 听单" % urgent.table
+			Diner.Stage.HEARD:
+				return "%02d桌 · E 记单" % urgent.table
+			Diner.Stage.CARRY_NOTE:
+				return "PESANAN 单夹 · E 夹单"
+			Diner.Stage.COOKING:
+				return "做 roti → %02d桌" % urgent.table
+			Diner.Stage.QUEUE:
+				return "收脏盘空桌" if service.free_table() == 0 else "客进门"
+	var crates: int = crate_portions()
+	if service.bowl_stock <= 0 and crates <= 0:
+		if service.delivery.in_transit() > 0:
+			var eta: int = service.delivery.eta()
+			return "等货车 · %ds" % eta if eta > 0 else "后门卸货"
+		return "电脑订面料箱 (RM %.2f)" % (Service.CRATE_PRICE_SEN / 100.0)
+	if crates > 0 and service.bowl_stock <= 0:
+		return "后门搬箱 → 倒面料碗"
+	if not service.opened_today:
+		return "门口翻 BUKA 开门"
+	return "BUKA · 等客" if service.open else "TUTUP"
+
+func _till_crosshair_prompt() -> String:
+	if not service:
+		return ""
+	var waiting: int = service.waiting_at_till_count()
+	var st := local_station()
+	if not service.at_register(cam.global_position):
+		return "BAYAR · 绕内侧 (%d)" % waiting if waiting > 0 else "BAYAR · 绕内侧"
+	if service.is_till_busy_for(st):
+		return "收银中 · %s" % service.sale_owner_label(service.sale_owner_station())
+	if service.is_sale_active() and service.sale_owner_station() == st:
+		return "BAYAR · #%03d" % int(service.active_sale.ticket_no)
+	var g = service._paying_guest()
+	if g:
+		var plan: Dictionary = service.payment_plan_for(g)
+		var tag := "QR " if plan.method == "ewallet" else ""
+		return "E BAYAR · %sRM %.2f · 排队 %d" % [tag, plan.total_sen / 100.0, waiting]
+	var coming: int = service.till_queue().size()
+	return "BAYAR · 走来 %d" % coming if coming > 0 else "BAYAR"
+
+func _qr_crosshair_prompt() -> String:
+	if not service:
+		return ""
+	if not service.at_register(cam.global_position):
+		return "QR · 绕内侧"
+	if service.is_till_busy_for(local_station()):
+		return "收银中"
+	var g = service._paying_guest()
+	if g == null:
+		return "DuitNow QR"
+	var plan: Dictionary = service.payment_plan_for(g)
+	if plan.method == "ewallet":
+		return "E 扫码 QR · RM %.2f" % (plan.total_sen / 100.0)
+	return "现金 · E 开 BAYAR"
+
 func _update_hud() -> void:
-	goal.text = "%s　·　Roti kosong　｜　已上桌 %d" % [art.daylight.clock_text(),delivered]
+	var hud_hidden: bool = paused or _summary_active() or _pos_active() or computer_os.visible
+	hud_root.visible = not hud_hidden
 	var slot := _aimed_grill_slot()
 	var using_spatula := spatula.visible or (hand=="" and slot!=null and slot.flipping)
-	status.text = "%s　·　已用面团 %d　·　报废 %d" % ["锅铲" if using_spatula else ITEM_NAMES[hand],portions,lost]
+	var held_text: String = "锅铲" if using_spatula else str(ITEM_NAMES[hand])
+	if hand in SUPPLY_ITEMS:
+		held_text = "%s×%d" % [ITEM_NAMES[hand], actor.stock]
+
+	var status_parts := PackedStringArray()
+	if held_text != "":
+		status_parts.append(held_text)
 	if service:
-		goal.text = "%s　·　第 %d 天　·　%s　｜　钱箱 RM %.2f" % [art.daylight.clock_text(),service.day,service.objective(),service.wallet_sen/100.0]
-		status.text = "%s　·　面料碗 %d 份　·　盘叠 %d　·　已用面团 %d　·　报废 %d" % ["锅铲" if spatula.visible else ITEM_NAMES[hand],service.bowl_stock,service.plate_stock,portions,lost]
-		if hand in SUPPLY_ITEMS:
-			status.text = "%s ×%d　·　面料碗 %d 份　·　盘叠 %d　·　已用面团 %d　·　报废 %d" % [ITEM_NAMES[hand],actor.stock,service.bowl_stock,service.plate_stock,portions,lost]
+		var sign_word := "BUKA" if service.open else "TUTUP"
 		var waiting_till: int = service.waiting_at_till_count()
+		goal.text = "%s · 第%d天 · %s · RM %.2f" % [art.daylight.clock_text(), service.day, sign_word, service.wallet_sen / 100.0]
 		if waiting_till > 0:
-			status.text += "　·　收银排队 %d" % waiting_till
+			goal.text += " · BAYAR %d" % waiting_till
+		status_parts.append("碗 %d" % service.bowl_stock)
+		status_parts.append("盘 %d" % service.plate_stock)
+		if waiting_till > 0:
+			status_parts.append("排队 %d" % waiting_till)
+		if service.day == 1:
+			var obj := _short_objective()
+			if obj != "":
+				objective_label.visible = true
+				objective_label.text = "▸ 目标 [Tab]" if objective_collapsed else "▾ %s  [Tab]" % obj
+			else:
+				objective_label.visible = false
+		else:
+			objective_label.visible = false
+	else:
+		goal.text = "%s · 练习 · 出餐 %d" % [art.daylight.clock_text(), delivered]
+		objective_label.visible = false
+
 	var action := ""
 	match _tag():
-		"guest": action = "E 与客人交谈"
-		"ticket": action = "E 夹上纸单" if service and service.notes_to_clip() else "E 查看纸单"
-		"till": action = service.till_prompt(cam.global_position, local_station()) if service else ""
-		"qr_stand": action = service.qr_prompt(cam.global_position, local_station()) if service else ""
-		"computer": action = service.computer_prompt() if service and hand=="" else ""
+		"guest":
+			if service:
+				var g = service.guest_by_uid(int(hit.collider.get_meta("guest")))
+				if g:
+					match g.stage:
+						Diner.Stage.GREETING: action = "E 听单 · %02d桌" % g.table
+						Diner.Stage.HEARD: action = "E 记单 · %02d桌" % g.table
+						Diner.Stage.QUEUE: action = "等位 · 清空桌"
+		"ticket":
+			action = "E 夹单 · PESANAN" if service and service.notes_to_clip() else "E 看单 · PESANAN"
+		"till":
+			action = _till_crosshair_prompt()
+		"qr_stand":
+			action = _qr_crosshair_prompt()
+		"computer":
+			if service and hand=="":
+				action = "电脑使用中" if service.computer_owner != 0 else "E 电脑"
 		"sign":
 			if service:
-				action = "E 翻到 TUTUP · 停止接新客" if service.open else "E 翻到 BUKA · 开门迎客"
+				action = "E 翻 TUTUP" if service.open else "E 翻 BUKA"
 		"bowl":
 			if hand in ["crate","premade"]:
-				action = "E 倒入%s（%d 份）" % ["成品面团" if hand=="premade" else "面料",actor.stock]
+				action = "E 倒入 +%d" % actor.stock
 			elif hand=="":
 				if not service:
-					action = "E 取面料"
+					action = "E 取面"
 				elif service.bowl_stock>0:
-					action = "E 取成品面团 · 碗里 %d 份成品" % service.premade_stock if service.premade_stock else "E 取面料 · 碗里 %d 份" % service.bowl_stock
+					action = "E 取成品 · %d" % service.premade_stock if service.premade_stock else "E 取面 · %d" % service.bowl_stock
 				else:
-					action = "面料碗空了 · 去后角电脑订货"
+					action = "碗空 · 电脑订货"
 		"counter": action = "E 放下" if hand!="" else ""
-		"ground": action = "E 放下" + ITEM_NAMES[hand] if hand in SUPPLY_ITEMS else ""
+		"ground": action = "E 放下" if hand in SUPPLY_ITEMS else ""
 		"dough":
 			if prep_ball:
-				action = "揉面 %d / %d" % [prep_ball.folds,PrepDough.FOLDS] if prep_ball.folds<PrepDough.FOLDS else "甩饼"
+				if prep_ball.folds < PrepDough.FOLDS:
+					action = "%s %d/%d" % ["↑↓ 揉" if gestures else "E 揉", prep_ball.folds, PrepDough.FOLDS]
+				else:
+					action = "→ 甩饼" if gestures else "E 甩饼"
 				if hand=="":
-					action += "　·　Q 拿起"
+					action += " · Q拿"
 		"stack":
 			if hand=="plates":
-				action = "E 把 %d 个新盘子放进盘叠" % actor.stock
+				action = "E 补盘 +%d" % actor.stock
 			elif hand=="dirty":
-				action = "脏盘子不能放回盘叠 · 去水槽洗"
+				action = "脏盘 → 水槽"
 			elif hand=="plate":
 				action = "E 还盘"
 			elif hand in ["","cooked"]:
+				var verb := "E 拿盘" if hand=="" else "E 装盘"
 				if not service:
-					action = "E 拿盘" if hand=="" else "E 装盘"
+					action = verb
 				elif service.plate_stock>0:
-					action = "%s · 盘叠 %d 个" % ["E 拿盘" if hand=="" else "E 装盘", service.plate_stock]
+					action = "%s (%d)" % [verb, service.plate_stock]
 				else:
-					action = "盘叠空了 · 去水槽洗盘"
+					action = "无盘 · 去水槽洗"
 		"sink", "tub", "rack":
 			if hand=="plate":
-				action = "拿回盘叠按 E 还盘"
+				action = "去盘叠还盘"
 			elif hand=="dirty" and _tag()!="rack":
-				action = "E 放脏盘 · %d/6" % dishwash.queued if dishwash.can_drop() else "脏盘筐已满"
+				action = "E 放脏盘 %d/6" % dishwash.queued if dishwash.can_drop() else "脏盘筐满"
 			elif _tag()=="rack":
-				action = "E 取净盘 · %d/6" % dishwash.racked if hand=="" and dishwash.racked else "沥水架 · %d/6" % dishwash.racked
+				action = "E 取净盘 %d/6" % dishwash.racked if hand=="" and dishwash.racked else "沥水架 %d/6" % dishwash.racked
 			elif _tag()=="tub":
-				action = "脏盘筐 · %d/6" % dishwash.queued
+				action = "脏盘筐 %d/6" % dishwash.queued
 			elif dishwash.needs_scrub():
 				var shown := mini(Dishwash.SCRUBS, dishwash.scrubs + scrub_turns) if drag_action=="wash" else dishwash.scrubs
-				action = "%s %d/3 · 待洗 %d" % ["左右擦洗" if gestures else "E 擦洗", shown, dishwash.queued]
+				action = "%s %d/3" % ["↔ 擦" if gestures else "E 擦", shown]
+				if dishwash.queued > 0:
+					action += " · 筐%d" % dishwash.queued
 			elif dishwash.remaining > 0.0:
-				action = "冲洗中…"
+				action = "冲洗…"
 			elif dishwash.has_plate:
-				action = "沥水架已满 · 先取净盘"
+				action = "架满 · 先取盘"
 			elif dishwash.racked and hand=="":
-				action = "E 取净盘 · %d/6" % dishwash.racked
+				action = "E 取净盘 %d/6" % dishwash.racked
 			else:
-				action = "水槽 · 放入脏盘"
+				action = "水槽"
 		"dish":
 			var target: Node = hit.collider
 			var item: String = target.get_meta("item")
 			if target.get_meta("eating",false):
 				action = "用餐中"
 			elif hand=="" and item in SUPPLY_ITEMS:
-				action = "E 搬起%s ×%d" % [ITEM_NAMES[item],int(target.get_meta("stock"))]
+				action = "E 搬%s ×%d" % [ITEM_NAMES[item],int(target.get_meta("stock"))]
 			elif hand=="":
-				action = "E 拿起" + ITEM_NAMES[item]
+				action = "E 拿" + ITEM_NAMES[item]
 			elif (hand=="cooked" and item=="plate") or (hand=="plate" and item=="cooked"):
 				action = "E 装盘"
 			elif (hand=="cooked" and item=="dirty") or (hand=="dirty" and item=="cooked"):
-				action = "脏盘子不能装餐 · 去水槽洗"
+				action = "脏盘 → 水槽"
 		"table":
 			if hit.collider.get_meta("locked",false):
-				action = "雨棚扩建区 · 暂未开放"
-			else:
-				action = "E 放下" if hand in ["plate","meal","cooked"] else ""
+				action = "雨棚未开放"
+			elif hand in ["meal","cooked"]:
+				action = "E 上餐 · %02d桌" % int(hit.collider.get_meta("table_number",0))
+			elif hand=="plate":
+				action = "E 放下"
+			elif hand=="" and service:
+				var tg = service.guest_at_table(int(hit.collider.get_meta("table_number",0)))
+				if tg and tg.stage == Diner.Stage.GREETING:
+					action = "E 听单 · %02d桌" % tg.table
+				elif tg and tg.stage == Diner.Stage.HEARD:
+					action = "E 记单 · %02d桌" % tg.table
 		"grill":
 			action = _grill_prompt(slot)
+
 	meter.visible = slot!=null and slot.bread!=null
 	if meter.visible:
 		var percent := int(clampf(slot.heat[slot.face]/READY,0,1)*100)
 		var other := int(clampf(slot.heat[1-slot.face]/READY,0,1)*100)
-		status.text += "　｜　铁板：%s" % ("烧焦了" if slot.ruined else "受热面 %d%%　另一面 %d%%" % [percent,other])
+		status_parts.append("焦!" if slot.ruined else "火 %d%%/%d%%" % [percent, other])
 		meter.value = percent
+		if slot.ruined or slot.heat[slot.face] >= BURN - 2.5:
+			meter_fill.bg_color = Color("e04c3e")
+		elif slot.cooked(READY):
+			meter_fill.bg_color = Color("57d176")
+		else:
+			meter_fill.bg_color = Color("e5b552")
 	if placing:
-		action = "自由摆放"
+		action = "R 旋转 · 左键放 · F 取消"
 	if network.active:
 		if network.is_guest():
-			status.text += "　·　%d 号工位" % network.my_station if network.my_station else "　·　连接中"
+			status_parts.append("#%d" % network.my_station if network.my_station else "连接中")
 		else:
-			status.text += "　·　房主 · 朋友在线 %d / %d" % [network.online_count(),network.MAX_FRIENDS]
-	if notice_time>0 and notice!="":
-		prompt.text = notice
-	else:
-		var tutorial := _tutorial("placement" if placing else _cooking_action())
-		prompt.text = tutorial if tutorial!="" else action
+			status_parts.append("%d/%d人" % [network.online_count() + 1, network.MAX_FRIENDS + 1])
+	status.text = " · ".join(status_parts)
+
+	var tutorial := _tutorial("placement" if placing else _cooking_action())
+	prompt.text = tutorial if tutorial!="" else action
+	var show_notice: bool = notice_time > 0.0 and notice != "" and not paused and not _pos_active() and not computer_os.visible
+	notice_label.visible = show_notice
+	notice_label.text = notice if show_notice else ""
 
 func _grill_prompt(slot: GrillSlot) -> String:
 	if not slot:
@@ -1381,17 +1576,17 @@ func _grill_prompt(slot: GrillSlot) -> String:
 	if not slot.bread:
 		return "E 下锅" if hand=="raw" else ""
 	if slot.flipping:
-		return "翻面中…"
+		return "翻面…"
 	if slot.ruined:
-		return "E 清除焦饼"
+		return "E 丢焦饼"
 	match hand:
 		"":
 			if slot.cooked(READY):
-				return "两面已熟　·　E 直接拿饼"
-			return "向上划翻面" if gestures else "E 翻面"
-		"plate": return "E 装盘" if slot.cooked(READY) else "饼还没熟"
-		"dirty": return "脏盘子不能装餐 · 去水槽洗"
-		"raw": return "瞄准空位下锅"
+				return "✓ E 拿熟饼"
+			return "↑ 翻面" if gestures else "E 翻面"
+		"plate": return "✓ E 装盘" if slot.cooked(READY) else "未熟"
+		"dirty": return "脏盘 → 水槽"
+		"raw": return "换空位"
 	return ""
 
 # ---- closing count ----
@@ -1405,23 +1600,22 @@ func _show_summary() -> void:
 		return
 	if service.bankrupt:
 		summary_title.text = "经营结束"
-		summary_text.text = "没有可卖的餐点、原料和待收款，钱箱 RM %.2f 也不够再订一箱面料（RM %.2f）。\n这家店只能关门了。\n\n第 %d 天 · 服务 %d 位 · 流失 %d 位 · 营业额 RM %.2f · 采购 RM %.2f · 报废 %d 份" % [
+		summary_text.text = "无货无待收 · 钱箱 RM %.2f（面料箱 RM %.2f）\n\n第%d天 · 服务 %d · 流失 %d\n营业额 RM %.2f · 采购 RM %.2f · 报废 %d" % [
 			s.wallet/100.0,Service.CRATE_PRICE_SEN/100.0,s.day,s.served,s.get("walked_out",0),s.revenue/100.0,s.spend/100.0,s.lost]
-		next_day.text = "放弃存档 · 重新开第一天" if not mirrored else "等待房主重新开店"
+		next_day.text = "重新开第一天" if not mirrored else "等待房主重开"
 	else:
 		summary_title.text = "第 %d 天收档" % s.day
 		var lines := PackedStringArray()
-		lines.append("服务客人 %d 位　·　流失 %d 位　·　营业额 RM %.2f" % [s.served,s.get("walked_out",0),s.revenue/100.0])
 		var wages: int = s.get("wages",0)
-		lines.append("采购 RM %.2f　·　工资 RM %.2f　·　当日净额 RM %.2f" % [s.spend/100.0,wages/100.0,(s.revenue-s.spend-wages)/100.0])
+		lines.append("服务 %d · 流失 %d · 营业额 RM %.2f" % [s.served,s.get("walked_out",0),s.revenue/100.0])
+		lines.append("采购 RM %.2f · 工资 RM %.2f · 净额 RM %.2f" % [s.spend/100.0,wages/100.0,(s.revenue-s.spend-wages)/100.0])
 		lines.append("钱箱 RM %.2f" % (s.wallet/100.0))
 		lines.append("")
-		lines.append("面料：碗里 %d 份　·　箱内 %d 份　·　在途 %d 箱" % [s.bowl,s.crate_portions,s.transit])
-		lines.append("餐盘：盘叠干净 %d 个　·　沥水架 %d 个　·　待洗脏盘 %d 个" % [s.get("clean_plates",service.plate_stock),s.get("racked",0),s.get("dirty_plates",0)])
-		lines.append("报废 %d 份　·　台面剩余食物 %d 件　·　桌上待收餐具 %d 个" % [s.lost,s.leftovers,s.dirty])
-		lines.append("冷藏检查：面料和 roti 可常温存放，今天无需收入冰箱。")
+		lines.append("面料：碗 %d · 箱 %d · 在途 %d" % [s.bowl,s.crate_portions,s.transit])
+		lines.append("餐盘：盘叠 %d · 沥水架 %d · 脏盘 %d" % [s.get("clean_plates",service.plate_stock),s.get("racked",0),s.get("dirty_plates",0)])
+		lines.append("报废 %d · 台面 %d · 待收 %d" % [s.lost,s.leftovers,s.dirty])
 		summary_text.text = "\n".join(lines)
-		next_day.text = "开第 %d 天 · 16:30 备料" % (s.day+1) if not mirrored else "等待房主开第 %d 天" % (s.day+1)
+		next_day.text = "开第 %d 天 · 16:30" % (s.day+1) if not mirrored else "等待房主开第 %d 天" % (s.day+1)
 	next_day.disabled = mirrored
 	if not summary_panel.visible:
 		summary_panel.show()
@@ -1440,7 +1634,7 @@ func _summary_continue() -> void:
 	save_business()
 	if not paused:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	announce("第 %d 天开档 · 先看看面料够不够，再翻 BUKA 开门。" % service.day)
+	announce("第%d天 · 备料后翻 BUKA" % service.day)
 
 # ---- the host's business save ----
 
@@ -1510,6 +1704,7 @@ func restore_state(state: Dictionary) -> void:
 		var owner: int = service.sale_owner_station()
 		if owner > 1 or (owner == service.NPC_CASHIER_STATION and not service.staff.hired.has("cashier")):
 			service.cancel_sale(-1)
+	audio.reset_baselines()
 
 func sync_dishes(states: Array) -> void:
 	var wanted := {}
@@ -1556,7 +1751,7 @@ func _stash_station(w) -> void:
 			var body := spawn_dish(spot+Vector3.UP*_item_lift(w.hand),w.hand,next_dish_id,w.dough_folds,w.stock)
 			body.set_meta("served",w.carried_served)
 			next_dish_id += 1
-			announce("%d 号工位手上的%s已放回工作台。" % [w.station,ITEM_NAMES[w.hand]])
+			announce("%d号%s已放工作台" % [w.station,ITEM_NAMES[w.hand]])
 			w.hand = ""
 			w.dough_folds = 0
 			w.stock = 0

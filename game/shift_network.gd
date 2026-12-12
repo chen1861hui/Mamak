@@ -75,11 +75,11 @@ func build_menu(list: VBoxContainer) -> void:
 	address.custom_minimum_size.x = 185
 	row.add_child(address)
 	var join_button := Button.new()
-	join_button.text = "加入朋友的店"
+	join_button.text = "加入"
 	row.add_child(join_button)
 	join_button.pressed.connect(func(): join_room(address.text.strip_edges()))
 	list.add_child(network_status)
-	network_status.text = "多人：房主加最多 3 位朋友，同一局域网内用房主 IPv4 地址加入。"
+	network_status.text = "联机：房主 + 最多3位朋友（局域网 IPv4）"
 
 func set_resume_hint(saved: bool) -> void:
 	host_button.text = "多人开店 · 继续存档" if saved else "多人开店 · 直连"

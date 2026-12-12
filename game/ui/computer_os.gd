@@ -38,6 +38,7 @@ var close_button: Button
 var checkout: Button
 var cart_items: Label
 var cart_total: Label
+var cart_balance: Label
 var transit: Label
 var plate_space: Label
 var staff_status: Label
@@ -68,7 +69,7 @@ func _ready() -> void:
 	balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	desktop = _button(bar_row, "桌面", false, 96)
 	desktop.pressed.connect(_open_page.bind(""))
-	close_button = _button(bar_row, "关闭  Esc", false, 116)
+	close_button = _button(bar_row, "关闭 Esc", false, 108)
 	close_button.pressed.connect(func(): close_requested.emit())
 
 	var work_area := MarginContainer.new()
@@ -98,7 +99,7 @@ func _open_page(key: String) -> void:
 	screen = key
 	for page in pages:
 		pages[page].visible = page == key
-	title.text = "Kedai Mamak" if key == "" else "Kedai Mamak    /    " + APPS[key][0]
+	title.text = "Kedai Mamak" if key == "" else "Kedai Mamak / " + APPS[key][0]
 	desktop.visible = key != ""
 	report("")
 
@@ -160,20 +161,20 @@ func _build_shop(page: VBoxContainer) -> void:
 	catalog.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	catalog.size_flags_stretch_ratio = 1.65
 	var listing := _column(catalog, 12)
-	_label(listing, "采购   /   Bekalan", 30)
-	plate_space = _label(listing, "", 17, MUTED)
+	_label(listing, "采购 / Bekalan", 28)
+	plate_space = _label(listing, "", 16, MUTED)
 	var descriptions := {
-		"crate":"%d 份，需要揉面" % Service.CRATE_PORTIONS,
-		"premade":"%d 份，已折好，取出即可甩饼" % Service.CRATE_PORTIONS,
-		"plates":"到货后放入盘叠",
+		"crate":"%d份 · 需揉" % Service.CRATE_PORTIONS,
+		"premade":"%d份 · 免揉" % Service.CRATE_PORTIONS,
+		"plates":"+1盘",
 	}
 	for sku in Service.CATALOG:
 		var row := _row(_panel(listing, PAPER, 7, 14, 10), 8)
 		var words := _column(row, 2)
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var entry: Dictionary = Service.CATALOG[sku]
-		_label(words, entry.name, 21)
-		_label(words, "%s   ·   %s / %s" % [descriptions[sku],_money(entry.price),entry.unit], 15, MUTED)
+		_label(words, entry.name, 20)
+		_label(words, "%s · %s/%s" % [descriptions[sku],_money(entry.price),entry.unit], 15, MUTED)
 		remove_buttons[sku] = _button(row, "−", true, 40)
 		remove_buttons[sku].pressed.connect(_change_quantity.bind(sku,false))
 		quantities[sku] = _label(row, "0", 19)
@@ -186,16 +187,17 @@ func _build_shop(page: VBoxContainer) -> void:
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	details.custom_minimum_size.x = 375
 	var order := _column(details, 12)
-	_label(order, "购物车   /   Troli", 25)
-	cart_items = _label(order, "", 18, MUTED)
-	cart_items.custom_minimum_size.y = 77
+	_label(order, "购物车 / Troli", 23)
+	cart_items = _label(order, "", 17, MUTED)
+	cart_items.custom_minimum_size.y = 70
 	var total := _row(order)
-	_label(total, "合计", 20).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cart_total = _label(total, "", 21)
-	checkout = _button(order, "结账   Bayar", true)
+	_label(total, "合计", 19).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cart_total = _label(total, "", 20)
+	cart_balance = _label(order, "", 15, MUTED)
+	checkout = _button(order, "结账 BAYAR", true)
 	checkout.pressed.connect(func(): command.emit("checkout","",revision))
-	_label(order, "在途订单   /   Lori abang", 22)
-	transit = _label(order, "", 17, MUTED)
+	_label(order, "在途 / Lori", 20)
+	transit = _label(order, "", 16, MUTED)
 	transit.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func _change_quantity(sku: String, increase: bool) -> void:
@@ -203,14 +205,14 @@ func _change_quantity(sku: String, increase: bool) -> void:
 
 func _build_staff(page: VBoxContainer) -> void:
 	var main := _column(_panel(page, CREAM), 18)
-	_label(main, "员工   /   Pekerja", 30)
-	staff_status = _label(main, "", 18, MUTED)
+	_label(main, "员工 / Pekerja", 28)
+	staff_status = _label(main, "", 17, MUTED)
 	for role in ["cashier","dishwasher"]:
 		var row := _row(_panel(main, PAPER, 7, 18, 15))
 		var words := _column(row, 4)
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_label(words, "收银员   Juruwang" if role == "cashier" else "洗碗工   Pencuci pinggan", 23)
-		_label(words, "在 BAYAR 柜台自动收取客人的餐费。" if role == "cashier" else "从桌上收走脏盘，洗净后送回盘叠。", 17, MUTED)
+		_label(words, "收银员 · Juruwang" if role == "cashier" else "洗碗工 · Pencuci", 22)
+		_label(words, "BAYAR 自动收银" if role == "cashier" else "自动收盘洗盘", 16, MUTED)
 		wage_labels[role] = _label(words, "", 16, MUTED)
 		hire_buttons[role] = _button(row, "聘用", true, 144)
 		hire_buttons[role].pressed.connect(_staff_click.bind(role))
@@ -220,9 +222,9 @@ func _staff_click(role: String) -> void:
 
 func _build_expansion(page: VBoxContainer) -> void:
 	var main := _column(_panel(page, CREAM), 18)
-	_label(main, "扩建   /   Perluasan", 30)
+	_label(main, "扩建 / Perluasan", 28)
 	var card := _column(_panel(main, PAPER, 7, 22, 18), 14)
-	_label(card, "支街雨棚   Kanopi Jalan Sisi", 25)
+	_label(card, "支街雨棚 · Kanopi", 24)
 	awning_status = _label(card, "", 19, MUTED)
 	var tables := _row(card, 12)
 	for n in [9,10,11]:
@@ -236,9 +238,9 @@ func _build_ledger(page: VBoxContainer) -> void:
 	var panel := _panel(page, CREAM)
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var main := _column(panel, 13)
-	_label(main, "账本   /   Buku kira-kira", 30)
-	ledger_wages = _label(main, "", 17, MUTED)
-	_ledger_row(main, ["营业日","营业额","采购支出","工资","流失","开档钱箱","当前 / 收档"], true)
+	_label(main, "账本 / Buku kira-kira", 28)
+	ledger_wages = _label(main, "", 16, MUTED)
+	_ledger_row(main, ["日","营业额","采购","工资","流失","开档","结余"], true)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -254,16 +256,16 @@ func _ledger_row(parent: Control, cells: Array, header: bool) -> void:
 		entry.custom_minimum_size.x = 112
 
 func update_display(service, time: String) -> void:
-	clock.text = "第 %d 天   %s" % [service.day,time]
-	balance.text = "钱箱   " + _money(service.wallet_sen)
+	clock.text = "第%d天 %s" % [service.day,time]
+	balance.text = _money(service.wallet_sen)
 	match screen:
 		"shop":
 			_update_shop(service)
 		"staff":
 			_update_staff(service)
 		"expansion":
-			awning_status.text = "已开放 · 09–11 桌可接客" if service.awning_open else "未开放 · 购买后可在 09–11 桌接客"
-			buy_awning.text = "已购买" if service.awning_open else "购买雨棚   " + _money(service.AWNING_PRICE_SEN)
+			awning_status.text = "已开放 · 09–11桌" if service.awning_open else "未开放 · 解锁 09–11桌"
+			buy_awning.text = "已购" if service.awning_open else "购买 " + _money(service.AWNING_PRICE_SEN)
 			buy_awning.disabled = service.awning_open
 		"ledger":
 			_update_ledger(service)
@@ -272,7 +274,8 @@ func _update_shop(service) -> void:
 	var cart := PackedStringArray()
 	var space: int = service.available_plate_space()
 	revision = service.cart_revision
-	plate_space.text = "盘架容量 %d / %d   ·   待补入 %d 个盘子" % [service.plate_capacity,service.MAX_PLATE_COUNT,service.ordered_plates]
+	var lorry_left: int = maxi(0, service.MAX_IN_TRANSIT - service.delivery.in_transit())
+	plate_space.text = "碗 %d · 盘 %d/%d · 货位 %d/%d" % [service.bowl_stock, service.plate_capacity, service.MAX_PLATE_COUNT, lorry_left, service.MAX_IN_TRANSIT]
 	for sku in service.CATALOG:
 		var entry: Dictionary = service.CATALOG[sku]
 		var count: int = service.cart.get(sku,0)
@@ -281,29 +284,37 @@ func _update_shop(service) -> void:
 		add_buttons[sku].disabled = count >= (space if sku == "plates" else service.MAX_IN_TRANSIT)
 		if count > 0:
 			cart.append("%s ×%d" % [entry.name.get_slice(" · ",1),count])
-	cart_items.text = "购物车是空的" if cart.is_empty() else "\n".join(cart)
-	cart_total.text = _money(service.cart_total())
+	cart_items.text = "空" if cart.is_empty() else "\n".join(cart)
+	var total_sen: int = service.cart_total()
+	cart_total.text = _money(total_sen)
+	if total_sen > 0:
+		var rem_sen: int = service.wallet_sen - total_sen
+		cart_balance.text = "余 " + _money(rem_sen) if rem_sen >= 0 else "余额不足 · 差 " + _money(-rem_sen)
+		cart_balance.add_theme_color_override("font_color", Color("a33a2c") if rem_sen < 0 else MUTED)
+	else:
+		cart_balance.text = "送达：后门"
+		cart_balance.add_theme_color_override("font_color", MUTED)
 	checkout.disabled = cart.is_empty()
 	var tracking := PackedStringArray()
 	for order in service.delivery.transit_orders():
 		var contents := PackedStringArray()
 		for sku in order.items:
 			contents.append("%s ×%d" % [service.CATALOG[sku].name.get_slice(" · ",1),order.items[sku]])
-		tracking.append("#%03d   %s · 约 %d 秒" % [order.id,"、".join(contents),order.eta])
-	transit.text = "暂无在途订单" if tracking.is_empty() else "\n".join(tracking)
+		tracking.append("#%03d · %s · %ds" % [order.id,"、".join(contents),order.eta])
+	transit.text = "无" if tracking.is_empty() else "\n".join(tracking)
 
 func _update_staff(service) -> void:
 	var locked: bool = service.day < service.STAFF_UNLOCK_DAY
-	staff_status.text = "第 %d 天开放招聘。" % service.STAFF_UNLOCK_DAY if locked else "今日应付 %s · 工资在收档时结算" % _money(service.wages_due())
+	staff_status.text = "第%d天解锁" % service.STAFF_UNLOCK_DAY if locked else "今日工资 %s · 收档结算" % _money(service.wages_due())
 	for role in hire_buttons:
 		var hired: bool = service.staff.hired.has(role)
 		hire_buttons[role].set_meta("hired",hired)
 		hire_buttons[role].disabled = locked
 		hire_buttons[role].text = "解雇" if hired else "聘用"
-		wage_labels[role].text = "%s / 天   ·   %s" % [_money(service.STAFF_WAGES[role]),"在岗" if hired else "空缺"]
+		wage_labels[role].text = "%s/天 · %s" % [_money(service.STAFF_WAGES[role]),"在岗" if hired else "空缺"]
 
 func _update_ledger(service) -> void:
-	ledger_wages.text = "今日应付工资   " + _money(service.wages_due())
+	ledger_wages.text = "今日工资 " + _money(service.wages_due())
 	var records: Array = service.ledger.duplicate()
 	records.reverse()
 	if not service.closed:
@@ -316,9 +327,9 @@ func _update_ledger(service) -> void:
 		row.queue_free()
 	for record in records:
 		var today: bool = record.day == service.day and not service.closed
-		_ledger_row(ledger_body, ["第 %d 天" % record.day + (" · 今日" if today else ""),
+		_ledger_row(ledger_body, ["D%d" % record.day + ("·今" if today else ""),
 			_money(record.revenue), _money(record.spend), _money(record.wages),
-			"%d 位" % record.walked_out, _money(record.opening), _money(record.wallet)], false)
+			"%d" % record.walked_out, _money(record.opening), _money(record.wallet)], false)
 
 func _money(sen: int) -> String:
 	return "RM %.2f" % (sen / 100.0)
