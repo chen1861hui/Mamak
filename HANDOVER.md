@@ -34,17 +34,19 @@
 
 ## V3 街角店屋发行记录（含店铺电脑系统、NPC 员工/雨棚扩建与 BAYAR POS 收银）
 
-下载本地 [KedaiMamak-Windows.zip](build/KedaiMamak-Windows.zip)，解压后运行 `KedaiMamak.exe`。压缩包包含同目录下的 `KedaiMamak.exe`（109,268,480 字节）、`KedaiMamak.pck`（95,833,644 字节）、`Godot-Licenses.txt`（99,915 字节），三项均与 build 中的文件逐字节核对一致。Godot 4.7.2 标准版 Windows x64，渲染方式为 Forward+。沿用现有 4.7.2 发行 EXE，重新导出 PCK 并打包。
+下载本地 [KedaiMamak-Windows.zip](build/KedaiMamak-Windows.zip)，解压后运行 `KedaiMamak.exe`。压缩包包含同目录下的 `KedaiMamak.exe`（109,268,480 字节）、`KedaiMamak.pck`（95,841,132 字节）、`Godot-Licenses.txt`（99,915 字节），三项均与 build 中的文件逐字节核对一致。Godot 4.7.2 标准版 Windows x64，渲染方式为 Forward+。沿用现有 4.7.2 发行 EXE，重新导出 PCK 并打包。
 
-- ZIP 大小与 SHA-256：124123336 字节，SHA-256 为 `e920590487b96e62ca947c9b8da78746fb94bc78ac805cced72f701dc9a2b1a9`。
-- 源码回归：56 组、982 项检查通过，0 项失败，`ALL GREEN`。见 [源码日志](build/regress-source.log)。
-- PCK 回归：56 组、982 项检查通过，0 项失败，`ALL GREEN`。见 [发行日志](build/regress-release.log)。
+- ZIP 大小与 SHA-256：124130949 字节，SHA-256 为 `07c517dc3b13e2c08e74350841dfa2fb101c41b94e92fbf55bf16b81fc7de3ba`。
+- 源码回归：56 组、1028 项检查通过，0 项失败，`ALL GREEN`。见 [源码日志](build/regress-source.log)。
+- PCK 回归：56 组、1028 项检查通过，0 项失败，`ALL GREEN`。见 [发行日志](build/regress-release.log)。
 - EXE 启动：使用临时存档，无头启动 300 帧后正常退出（退出码 0），日志中未见脚本错误。见 [启动日志](build/release-smoke.log)。
 - 非无头实机抽查：RTX 5060 Ti、Vulkan Forward+，窗口实机执行 [qa/gameplay_shots.gd](qa/gameplay_shots.gd)（14 张专项核验图，1280×720 及桌面 1920×1080，42 项断言全绿，逐张目视复核通过）。
 
 回归包含练习和三条出餐路线、3 烤位独立受热/翻面/清焦饼、双面多单单夹、手势拖拽实时形变、视角晃动与设置持久化、Shift 冲刺/Space 跳跃与碰撞边界、完整营业日、限额和结业、洗盘、客人流失、双街动线与空气墙边界、**BAYAR POS 收银（找零盘/少找多找/撤回清零/QR 扫码/排队与收银中占锁/小票弹出/Terima kasih）**、**店铺电脑（桌面/混合购物车与在途 ETA/聘雇收银员与洗碗工/购买雨棚开放 09–11 桌/账本结转/旧存档兼容）**、正常退出与强退恢复矩阵（含 `mid_sale` 找零中途退出与强退恢复），以及同机 4 进程 ENet 实时联机（含主机重启、逆序重连、工位与手持物恢复、第 5 人被拒、大快照超 MTU 可靠回退及第 2 天开档）。实体多机和跨家庭网络仍待实测。
 
-最新 v6 核验截图存放在 `build/review-v6/`（由 [gameplay_shots.gd](qa/gameplay_shots.gd) 生成）：
+v7 将可步行范围延伸至主街与支街对面的五脚基，两处斑马线有车辆让行，并开放通往西侧装货卷帘门附近的后巷及支街北段。厨房采用双槽不锈钢水槽，配有右侧脏盘周转盆、中间洗涤槽和左侧六位净盘架。窗口实机以 1664×936 拍摄两侧五脚基、斑马线、西侧步道、装货卷帘门、支街北端双向视角，以及洗碗工在岗和无人值守时的满载水槽。街角黄昏 176.0 FPS（5.68 ms），室内铁板黄昏 174.9 FPS（5.72 ms）。退出时 Godot 报告 7 个纹理 RID 未释放。见 [v7 核验截图](build/review-v7/)及[截图日志](build/street-preview-v7.log)。
+
+v6 核验截图存放在 `build/review-v6/`（由 [gameplay_shots.gd](qa/gameplay_shots.gd) 生成）：
 
 - 店铺电脑系统（1280×720，桌面另含 1920×1080）：[桌面 1280×720](build/review-v6/computer-desktop-1280x720.png)、[桌面 1920×1080](build/review-v6/computer-desktop-1920x1080.png)、[采购（混合购物车与在途 ETA）](build/review-v6/computer-purchasing.png)、[员工（收银员与洗碗工在岗）](build/review-v6/computer-staff.png)、[扩建（购买雨棚前）](build/review-v6/computer-expansion-before.png)、[扩建（购买雨棚后）](build/review-v6/computer-expansion-after.png)、[账本（收档后）](build/review-v6/computer-ledger.png)。
 - 店内与室外实景（1280×720）：[NPC 收银员当班](build/review-v6/inworld-npc-cashier.png)、[NPC 洗碗工当班](build/review-v6/inworld-npc-dishwasher.png)、[支街雨棚 09–11 桌（解锁前）](build/review-v6/inworld-awning-before.png)、[支街雨棚 09–11 桌（解锁后）](build/review-v6/inworld-awning-after.png)。
