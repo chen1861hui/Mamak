@@ -58,6 +58,10 @@ $dir = Join-Path $work "cashier"; New-Item -ItemType Directory -Force $dir | Out
 Run-Case "BAYAR POS & cashier flow" "business_smoke.gd" @("--cashier") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
 $dir = Join-Path $work "computer"; New-Item -ItemType Directory -Force $dir | Out-Null
 Run-Case "computer / staff / expansion" "business_smoke.gd" @("--computer") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
+foreach ($mode in @("economy","rush")) {
+	$dir = Join-Path $work $mode; New-Item -ItemType Directory -Force $dir | Out-Null
+	Run-Case $mode "business_smoke.gd" @("--$mode") @{MAMAK_SAVE="$dir\save.txt"; MAMAK_QA_DIR=$dir} | Out-Null
+}
 $matrix = @("knead","one_side","await_pay","mid_sale","paid","transit","unloading","apron","stocked","sink_half","patience_low") | ForEach-Object { @{cp=$_; crash=$false} }
 $matrix += @("knead","one_side","await_pay","mid_sale","paid","transit","sink_half","patience_low") | ForEach-Object { @{cp=$_; crash=$true} }
 foreach ($m in $matrix) {

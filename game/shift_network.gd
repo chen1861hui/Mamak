@@ -173,6 +173,7 @@ func _peer_left(id: int) -> void:
 		return
 	if shop.service:
 		shop.service.release_computer(w.station)
+	shop.release_claims(w.station)
 	w.peer = 0
 	queued_actions = queued_actions.filter(func(r): return r.station != w.station)
 	if shop.service and shop.service.sale_owner_station() == w.station:

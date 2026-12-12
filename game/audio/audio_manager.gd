@@ -93,6 +93,7 @@ var _prev_change_given := 0
 var _prev_qr_flash := 0.0
 var _prev_sale_seq := 0
 var _said_thanks_uids := {}
+var _prev_claims := {}
 
 # Telemetry for QA verification in headless mode.
 var event_counts := {}
@@ -238,6 +239,7 @@ func reset_baselines() -> void:
 	_prev_dw_racked = shop.dishwash.racked
 	_prev_dw_has_plate = shop.dishwash.has_plate
 	_prev_dw_scrubs = shop.dishwash.scrubs
+	_prev_claims = _snapshot_claims()
 	_sync_service_baselines()
 
 
@@ -343,6 +345,7 @@ func tick(dt: float) -> void:
 
 	_tick_griddle(dt, armed)
 	_tick_dishes(armed)
+	_tick_claims(armed)
 	_tick_sink(dt, armed)
 	_tick_service(dt, armed)
 	_tick_ambience(dt)
@@ -412,6 +415,30 @@ func _tick_dishes(armed: bool) -> void:
 				elif p.item in ["plate", "meal", "dirty"]:
 					play_3d("plate_clink", p.pos, -6.5, randf_range(0.96, 1.10), 2.4, 12.0)
 	_prev_dishes = cur
+
+
+func _snapshot_claims() -> Dictionary:
+	var out := {}
+	if shop == null:
+		return out
+	for key in shop.claims:
+		out[key] = int(shop.claims[key].station)
+	return out
+
+
+func _tick_claims(armed: bool) -> void:
+	var cur := _snapshot_claims()
+	if armed:
+		for key in cur:
+			if not _prev_claims.has(key) or _prev_claims[key] != cur[key]:
+				var pos: Vector3 = shop.grill_point(-key - 1) if key < 0 else Vector3.ZERO
+				if key >= 0:
+					var d: Node3D = shop.find_dish(key)
+					if not is_instance_valid(d):
+						continue
+					pos = d.global_position
+				play_3d("ticket_clip", pos, -11.5, 1.28, 2.2, 10.0)
+	_prev_claims = cur
 
 
 func _tick_sink(dt: float, armed: bool) -> void:
