@@ -68,6 +68,56 @@ func _place_demo_roti_and_tickets() -> void:
 	service.read_ticket()
 
 
+func _capture_crossings() -> void:
+	var traffic = shop.art.street.props
+	var initial: PackedFloat32Array = traffic.traffic_state()
+	for corridor in ["main", "side"]:
+		var main: bool = corridor == "main"
+		var crossing := Vector3(Layout.MAIN_CROSS, 0, 12) if main else Vector3(15, 0, Layout.SIDE_CROSS)
+		var axis := Vector3.RIGHT if main else Vector3.BACK
+		for car in traffic._moving_cars:
+			if car.corridor != corridor:
+				continue
+			var start: Vector3 = car.waypoints[1]
+			car.dist = car.seg_lengths[0] + absf((crossing - start).dot(axis)) - 5.0
+			traffic._pose_car(car)
+			for i in range(45):
+				traffic._tick_cars(1.0 / 60.0, traffic.crossings_at(crossing))
+			var car_pos: Vector3 = car.node.position
+			var target := crossing.lerp(car_pos, 0.45) + Vector3.UP * 0.7
+			var eye := Vector3(Layout.MAIN_CROSS, 1.65, 19.15) if main else Vector3(20.75, 1.65, Layout.SIDE_CROSS)
+			_aim(eye, target, 62.0)
+			await _capture("%s-zebra-waiting.png" % corridor)
+			break
+		traffic.apply_traffic(initial)
+
+
+func _capture_extended_street_and_sink() -> void:
+	for view in [
+		["opposite-main-walk.png", Vector3(1, 1.65, 18.95), Vector3(0, 2.6, 5.5)],
+		["opposite-side-walk.png", Vector3(20.6, 1.65, 1), Vector3(6.5, 2.6, 2)],
+		["west-main-walk.png", Vector3(-29.8, 1.65, 7.45), Vector3(-12, 2.1, 7.4)],
+		["west-opposite-walk.png", Vector3(-29.8, 1.65, 18.95), Vector3(-10, 2.1, 19)],
+		["west-loading-shutter.png", Vector3(-29.8, 1.65, -5.4), Vector3(-36, 1.6, -6.2)],
+		["north-limit-looking-north.png", Vector3(9.1, 1.65, -32.8), Vector3(13, 2, -49)],
+		["north-limit-looking-south.png", Vector3(9.1, 1.65, -32.8), Vector3(11, 2, 5)],
+	]:
+		_aim(view[1], view[2], 62.0)
+		await _capture(view[0])
+	await _capture_crossings()
+
+	var sink = shop.dishwash
+	sink.apply({"queued": 6, "racked": 6, "has_plate": true, "scrubs": 1, "remaining": 0.24})
+	_aim(Vector3(3.46, 1.65, -1.25), Vector3(3.46, 0.94, -2.68), 63.0)
+	await _capture("double-sink-unattended.png")
+	var staff = shop.service.staff
+	staff.set_hired("dishwasher", true)
+	# Frame the worker beside the basin so the plate stacks stay visible.
+	staff.dishwasher.position = staff.SINK_STAND + Vector3(0.66, 0, -0.12)
+	staff.dishwasher.rotation.y = PI * 0.75
+	await _capture("double-sink-dishwasher.png")
+
+
 func _run() -> void:
 	var project_dir := ProjectSettings.globalize_path("res://").simplify_path()
 	var repo_dir := project_dir.get_base_dir()
@@ -170,4 +220,5 @@ func _run() -> void:
 	_aim(Vector3(-0.5, 1.61, 2.0), Vector3(16.0, 2.3, 24.0), 66.0)
 	await _capture("occlusion-interior-out.png")
 
+	await _capture_extended_street_and_sink()
 	quit(1 if failed else 0)
