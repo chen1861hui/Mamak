@@ -652,13 +652,13 @@ func _move_player(dt: float, axis: Vector2, wants_sprint: bool) -> void:
 	var before := player.position
 	player.move_and_slide()
 	var traffic = art.street.props
-	if before.z <= Layout.MAIN_KERB_Z and player.position.z > Layout.MAIN_KERB_Z and traffic.crossing_busy(traffic.MAIN):
+	if before.z <= Layout.MAIN_KERB_Z + 0.001 and player.position.z > Layout.MAIN_KERB_Z and traffic.crossing_busy(traffic.MAIN):
 		player.position.z = Layout.MAIN_KERB_Z
-	elif before.z >= Layout.MAIN_FAR and player.position.z < Layout.MAIN_FAR and traffic.crossing_busy(traffic.MAIN):
+	elif before.z >= Layout.MAIN_FAR - 0.001 and player.position.z < Layout.MAIN_FAR and traffic.crossing_busy(traffic.MAIN):
 		player.position.z = Layout.MAIN_FAR
-	if before.x <= Layout.SIDE_KERB_X and player.position.x > Layout.SIDE_KERB_X and traffic.crossing_busy(traffic.SIDE):
+	if before.x <= Layout.SIDE_KERB_X + 0.001 and player.position.x > Layout.SIDE_KERB_X and traffic.crossing_busy(traffic.SIDE):
 		player.position.x = Layout.SIDE_KERB_X
-	elif before.x >= Layout.SIDE_FAR and player.position.x < Layout.SIDE_FAR and traffic.crossing_busy(traffic.SIDE):
+	elif before.x >= Layout.SIDE_FAR - 0.001 and player.position.x < Layout.SIDE_FAR and traffic.crossing_busy(traffic.SIDE):
 		player.position.x = Layout.SIDE_FAR
 	player.position.x = clampf(player.position.x,Layout.PLAYER_X_MIN,Layout.PLAYER_X_MAX)
 	player.position.z = clampf(player.position.z,Layout.PLAYER_Z_MIN,Layout.PLAYER_Z_MAX)

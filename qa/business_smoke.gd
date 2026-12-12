@@ -897,11 +897,16 @@ func audit_street():
 					misses += 1
 			for car in street.props._moving_cars:
 				for end in [car.waypoints.front(), car.waypoints.back()]:
-					ray.to = end + Vector3.UP * 1.35
-					if space.intersect_ray(ray).is_empty():
-						if exposed < 5:
-							print("Visible reset ", ray.from, " -> ", ray.to)
-						exposed += 1
+					for dx in [-2.25, 2.25]:
+						for dz in [-2.25, 2.25]:
+							ray.to = end + Vector3(dx, 1.90, dz)
+							if space.intersect_ray(ray).is_empty():
+								if exposed < 5:
+									print("Visible reset ", ray.from, " -> ", ray.to)
+								exposed += 1
+			ray.to = Vector3(-Layout.DELIVERY_FAR_X + 2, 1.8, Layout.DELIVERY_LANE_Z)
+			if space.intersect_ray(ray).is_empty():
+				exposed += 1
 	check(misses == 0, "360-degree occlusion at 11 viewpoints, standing and jumping (15840 rays, %d gaps)" % misses)
 	check(exposed == 0, "traffic resets hidden around both ends of every track (%d exposed)" % exposed)
 	shell.queue_free()

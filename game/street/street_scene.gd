@@ -181,7 +181,7 @@ func _physics_process(delta: float) -> void:
 	if p != null:
 		if not p.is_physics_processing():
 			return
-		if "paused" in p and p.paused:
+		if "paused" in p and p.paused and not ("network" in p and p.network.active):
 			return
 	var occupied := 0
 	if p and "player" in p and p.player:
